@@ -21,7 +21,7 @@
  */
 package org.granite.tide.data;
 
-import javax.transaction.Synchronization;
+import jakarta.transaction.Synchronization;
 
 import org.granite.tide.data.DataEnabled.PublishMode;
 

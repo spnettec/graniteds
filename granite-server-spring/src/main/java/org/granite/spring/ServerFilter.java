@@ -28,9 +28,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import javax.servlet.ServletContext;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.granite.config.GraniteConfig;
 import org.granite.config.flex.Channel;
@@ -40,7 +40,6 @@ import org.granite.config.flex.Factory;
 import org.granite.config.flex.Service;
 import org.granite.config.flex.ServicesConfig;
 import org.granite.logging.Logger;
-import org.granite.messaging.amf.io.convert.Converter;
 import org.granite.messaging.amf.io.util.externalizer.BigDecimalExternalizer;
 import org.granite.messaging.amf.io.util.externalizer.BigIntegerExternalizer;
 import org.granite.messaging.amf.io.util.externalizer.Externalizer;
@@ -48,18 +47,15 @@ import org.granite.messaging.amf.io.util.externalizer.LongExternalizer;
 import org.granite.messaging.amf.process.AMF3MessageInterceptor;
 import org.granite.messaging.service.ExceptionConverter;
 import org.granite.messaging.service.security.RemotingDestinationSecurizer;
-import org.granite.messaging.service.security.SecurityService;
 import org.granite.messaging.service.tide.TideComponentAnnotatedWithMatcher;
 import org.granite.messaging.service.tide.TideComponentInstanceOfMatcher;
 import org.granite.messaging.service.tide.TideComponentNameMatcher;
 import org.granite.messaging.service.tide.TideComponentTypeMatcher;
 import org.granite.messaging.webapp.AMFEndpoint;
-import org.granite.util.TypeUtil;
 import org.granite.util.XMap;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.web.context.ServletContextAware;
@@ -71,7 +67,6 @@ public class ServerFilter implements InitializingBean, DisposableBean, Applicati
 	
     private static final Logger log = Logger.getLogger(ServerFilter.class);
 	
-    @Autowired(required=false)
     private ServletContext servletContext = null;
     private ApplicationContext context = null;
     
@@ -106,15 +101,6 @@ public class ServerFilter implements InitializingBean, DisposableBean, Applicati
 		
         this.graniteConfig = springGraniteConfig.getGraniteConfig();
         
-        Map<String, SecurityService> securityServices = context.getBeansOfType(SecurityService.class);
-        if (securityServices.size() > 1)
-        	log.error("More than one Security Service bean defined");
-        else if (!securityServices.isEmpty()) {
-        	log.debug("Security Service bean " + securityServices.keySet().iterator().next() + " selected");
-        	SecurityService securityService = securityServices.values().iterator().next();
-        	this.graniteConfig.setSecurityService(securityService);
-        }
-
         Map<String, Externalizer> externalizers = context.getBeansOfType(Externalizer.class);
         for (Externalizer externalizer : externalizers.values())
             this.graniteConfig.registerExternalizer(externalizer);
@@ -181,16 +167,6 @@ public class ServerFilter implements InitializingBean, DisposableBean, Applicati
         if (amf3MessageInterceptor != null)
         	this.graniteConfig.setAmf3MessageInterceptor(amf3MessageInterceptor);
         
-        // If Spring Data available, automatically enable Page/Pageable converter
-        try {
-        	TypeUtil.forName("org.springframework.data.domain.Page");
-        	Class<Converter> converterClass = TypeUtil.forName("org.granite.spring.data.PageableConverter", Converter.class);
-        	this.graniteConfig.getConverters().addConverter(converterClass);
-        }
-        catch (Exception e) {
-        	// Spring Data not present, ignore
-        }
-        
         servicesConfig = springGraniteConfig.getServicesConfig();
         
         Channel channel = servicesConfig.findChannelById("graniteamf");
@@ -227,7 +203,7 @@ public class ServerFilter implements InitializingBean, DisposableBean, Applicati
         	if (destination.getSecurizer() == null) {
                 Map<String, RemotingDestinationSecurizer> securizers = context.getBeansOfType(RemotingDestinationSecurizer.class);
                 if (securizers.size() > 1)
-                	log.error("More than one Remoting Destination Securizer bean defined");
+                    throw new IllegalStateException("More than one Remoting Destination Securizer bean defined");
                 else if (!securizers.isEmpty()) {
                 	log.debug("Remoting Destination Securizer bean " + securizers.keySet().iterator().next() + " selected");
                 	RemotingDestinationSecurizer securizer = securizers.values().iterator().next();
@@ -314,12 +290,18 @@ public class ServerFilter implements InitializingBean, DisposableBean, Applicati
 	}
 	
 	
-	public long getLastModified(HttpServletRequest request, Object handler) {
-		return -1;
-	}
-	
     public ModelAndView handle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-    	amfEndpoint.service(graniteConfig, servicesConfig, servletContext, request, response);
+        if (!"POST".equals(request.getMethod())) {
+            response.setHeader("Allow", "POST");
+            response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED);
+            return null;
+        }
+        String contentType = request.getContentType();
+        if (contentType == null || !"application/x-amf".equalsIgnoreCase(contentType.split(";", 2)[0].trim())) {
+            response.sendError(HttpServletResponse.SC_UNSUPPORTED_MEDIA_TYPE);
+            return null;
+        }
+        amfEndpoint.service(graniteConfig, servicesConfig, servletContext, request, response);
 		return null;
     }
 

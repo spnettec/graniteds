@@ -27,8 +27,8 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletRequestWrapper;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 
 /**
  * @author Venkat DANDA
@@ -53,7 +53,7 @@ public class HttpServletRequestParamWrapper extends HttpServletRequestWrapper {
     }
 
     /* (non-Javadoc)
-     * @see javax.servlet.ServletRequestWrapper#getParameter(java.lang.String)
+     * @see jakarta.servlet.ServletRequestWrapper#getParameter(java.lang.String)
      */
     @Override
     public String getParameter(String name) {
@@ -66,7 +66,7 @@ public class HttpServletRequestParamWrapper extends HttpServletRequestWrapper {
     }
 
     /* (non-Javadoc)
-     * @see javax.servlet.ServletRequestWrapper#getParameterMap()
+     * @see jakarta.servlet.ServletRequestWrapper#getParameterMap()
      */
     @Override
     public Map getParameterMap() {
@@ -74,7 +74,7 @@ public class HttpServletRequestParamWrapper extends HttpServletRequestWrapper {
     }
 
     /* (non-Javadoc)
-     * @see javax.servlet.ServletRequestWrapper#getParameterNames()
+     * @see jakarta.servlet.ServletRequestWrapper#getParameterNames()
      */
     @Override
     public Enumeration getParameterNames() {
@@ -82,7 +82,7 @@ public class HttpServletRequestParamWrapper extends HttpServletRequestWrapper {
     }
 
     /* (non-Javadoc)
-     * @see javax.servlet.ServletRequestWrapper#getParameterValues(java.lang.String)
+     * @see jakarta.servlet.ServletRequestWrapper#getParameterValues(java.lang.String)
      */
     @Override
     public String[] getParameterValues(String name) {

@@ -21,7 +21,7 @@
  */
 package org.granite.tide.data;
 
-import javax.persistence.EntityTransaction;
+import jakarta.persistence.EntityTransaction;
 
 import org.granite.tide.TideTransactionManager;
 

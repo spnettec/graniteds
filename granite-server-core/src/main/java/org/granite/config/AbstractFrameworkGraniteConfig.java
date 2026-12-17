@@ -24,13 +24,12 @@ package org.granite.config;
 import java.io.IOException;
 import java.io.InputStream;
 
-import javax.servlet.ServletContext;
+import jakarta.servlet.ServletContext;
 
 import org.granite.config.api.Configuration;
 import org.granite.config.api.internal.ConfigurationImpl;
 import org.granite.config.flex.ServicesConfig;
 import org.granite.config.flex.ServletServicesConfig;
-import org.granite.logging.Logger;
 import org.xml.sax.SAXException;
 
 
@@ -39,7 +38,6 @@ public abstract class AbstractFrameworkGraniteConfig {
     ///////////////////////////////////////////////////////////////////////////
     // Static fields.
 
-    private static final Logger log = Logger.getLogger(AbstractFrameworkGraniteConfig.class);
 
     private static final String GRANITE_CONFIG_DEFAULT = "/WEB-INF/granite/granite-config.xml";
     private static final String SERVICES_CONFIG_DEFAULT = "/WEB-INF/flex/services-config.xml";
@@ -58,35 +56,26 @@ public abstract class AbstractFrameworkGraniteConfig {
     // Static GraniteConfig loaders.
 
     protected void init(ServletContext servletContext, String configPath) throws IOException, SAXException {
-    	String path = configuration.getGraniteConfig();
-    	if (path == null)
-    		path = GRANITE_CONFIG_DEFAULT;
-
-        InputStream is = servletContext.getResourceAsStream(path);
-        if (is == null) {
-            log.warn("Could not load custom granite-config.xml: %s (file does not exists)", path);
-            path = null;
+        try (InputStream input = resource(servletContext, configuration.getGraniteConfig(), GRANITE_CONFIG_DEFAULT)) {
+            graniteConfig = new GraniteConfig(configPath, input, null, null);
         }
-        
-        this.graniteConfig = new GraniteConfig(configPath, is, null, null);
-        
         ServletGraniteConfig.loadConfig(servletContext, graniteConfig);
-        
-    	path = configuration.getFlexServicesConfig();
-    	if (path == null)
-    		path = SERVICES_CONFIG_DEFAULT;
 
-        is = servletContext.getResourceAsStream(path);
-        if (is == null) {
-            log.warn("Could not load custom services-config.xml: %s (file does not exists)", path);
-            path = null;
+        try (InputStream input = resource(servletContext, configuration.getFlexServicesConfig(), SERVICES_CONFIG_DEFAULT)) {
+            servicesConfig = new ServicesConfig(input, null, false);
         }
-        
-        this.servicesConfig = new ServicesConfig(is, null, false);
-        
         ServletServicesConfig.loadConfig(servletContext, servicesConfig);
     }
-    
+
+    // Embedded servlet applications do not need a WAR or an empty WEB-INF directory.
+    private static InputStream resource(ServletContext context, String configured, String defaultPath)
+            throws IOException {
+        InputStream input = context.getResourceAsStream(configured != null ? configured : defaultPath);
+        if (input == null && configured != null)
+            throw new IOException("Missing explicitly configured GraniteDS resource: " + configured);
+        return input;
+    }
+
     public GraniteConfig getGraniteConfig() {
     	return graniteConfig;
     }

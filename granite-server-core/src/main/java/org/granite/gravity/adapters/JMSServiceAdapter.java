@@ -33,14 +33,14 @@ import java.util.Properties;
 import java.util.Timer;
 import java.util.TimerTask;
 
-import javax.jms.ConnectionFactory;
-import javax.jms.Destination;
-import javax.jms.ExceptionListener;
-import javax.jms.JMSException;
-import javax.jms.MessageListener;
-import javax.jms.ObjectMessage;
-import javax.jms.Session;
-import javax.jms.TextMessage;
+import jakarta.jms.ConnectionFactory;
+import jakarta.jms.Destination;
+import jakarta.jms.ExceptionListener;
+import jakarta.jms.JMSException;
+import jakarta.jms.MessageListener;
+import jakarta.jms.ObjectMessage;
+import jakarta.jms.Session;
+import jakarta.jms.TextMessage;
 import javax.naming.Context;
 import javax.naming.InitialContext;
 import javax.naming.NamingException;
@@ -75,14 +75,14 @@ public class JMSServiceAdapter extends ServiceAdapter {
     public static final int DEFAULT_FAILOVER_RETRY_COUNT = 4;
 
     protected ConnectionFactory jmsConnectionFactory = null;
-    protected javax.jms.Destination jmsDestination = null;
+    protected jakarta.jms.Destination jmsDestination = null;
     protected Map<String, JMSClient> jmsClients = new HashMap<String, JMSClient>();
     protected String destinationName = null;
     protected boolean textMessages = false;
     protected boolean transactedSessions = false;
     protected int acknowledgeMode = Session.AUTO_ACKNOWLEDGE;
-    protected int messagePriority = javax.jms.Message.DEFAULT_PRIORITY;
-    protected int deliveryMode = javax.jms.Message.DEFAULT_DELIVERY_MODE;
+    protected int messagePriority = jakarta.jms.Message.DEFAULT_PRIORITY;
+    protected int deliveryMode = jakarta.jms.Message.DEFAULT_DELIVERY_MODE;
     protected boolean noLocal = false;
     protected boolean sessionSelector = false;
     
@@ -111,7 +111,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
         else if (ackMode != null)
         	log.warn("Unsupported acknowledge mode: %s (using default AUTO_ACKNOWLEDGE)", ackMode);
         
-        if ("javax.jms.TextMessage".equals(destinationProperties.get("jms/message-type")))
+        if ("jakarta.jms.TextMessage".equals(destinationProperties.get("jms/message-type")))
             textMessages = true;
         
         if (Boolean.TRUE.toString().equals(destinationProperties.get("jms/no-local")))
@@ -185,11 +185,11 @@ public class JMSServiceAdapter extends ServiceAdapter {
         }
     }
 
-    protected javax.jms.Destination getProducerDestination(String topic) {
+    protected jakarta.jms.Destination getProducerDestination(String topic) {
         return jmsDestination;
     }
 
-    protected javax.jms.Destination getConsumerDestination(String topic) {
+    protected jakarta.jms.Destination getConsumerDestination(String topic) {
         return jmsDestination;
     }
 
@@ -313,9 +313,9 @@ public class JMSServiceAdapter extends ServiceAdapter {
 
         private Channel channel = null;
         private String topic = null;
-        private javax.jms.Connection jmsConnection = null;
-        private javax.jms.Session jmsProducerSession = null;
-        private javax.jms.MessageProducer jmsProducer = null;
+        private jakarta.jms.Connection jmsConnection = null;
+        private jakarta.jms.Session jmsProducerSession = null;
+        private jakarta.jms.MessageProducer jmsProducer = null;
         private Map<String, JMSConsumer> consumers = new HashMap<String, JMSConsumer>();
         private boolean useGlassFishNoExceptionListenerWorkaround = false;
         private boolean useGlassFishNoCommitWorkaround = false;
@@ -485,7 +485,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
             if (jmsProducer == null)
             	createProducer(topic);
             
-            javax.jms.Message jmsMessage = null;
+            jakarta.jms.Message jmsMessage = null;
             if (textMessages)
                 jmsMessage = jmsProducerSession.createTextMessage(msg.toString());
             else
@@ -591,8 +591,8 @@ public class JMSServiceAdapter extends ServiceAdapter {
         private class JMSConsumer implements MessageListener {
 
             private String subscriptionId = null;
-            private javax.jms.Session jmsConsumerSession = null;
-            private javax.jms.MessageConsumer jmsConsumer = null;
+            private jakarta.jms.Session jmsConsumerSession = null;
+            private jakarta.jms.MessageConsumer jmsConsumer = null;
             private boolean noLocal = false;
             private String selector = null;
             private boolean useJBossTCCLDeserializationWorkaround = false;
@@ -713,7 +713,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
                 }
             }
             
-            public void onMessage(javax.jms.Message message) {
+            public void onMessage(jakarta.jms.Message message) {
                 if (!(message instanceof ObjectMessage) && !(message instanceof TextMessage)) {
                     log.error("JMS Adapter message type not allowed: %s", message.getClass().getName());
 

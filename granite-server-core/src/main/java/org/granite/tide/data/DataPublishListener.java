@@ -21,9 +21,9 @@
  */
 package org.granite.tide.data;
 
-import javax.persistence.PostPersist;
-import javax.persistence.PostRemove;
-import javax.persistence.PostUpdate;
+import jakarta.persistence.PostPersist;
+import jakarta.persistence.PostRemove;
+import jakarta.persistence.PostUpdate;
 
 import org.granite.tide.data.DataContext.EntityUpdateType;
 

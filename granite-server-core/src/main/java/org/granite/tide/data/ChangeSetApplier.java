@@ -128,7 +128,7 @@ public class ChangeSetApplier {
                     continue;
                 
                 if (!classGetter.isInitialized(entity, field.getName(), value)) {                	
-                	if (!classGetter.getClass(value).isAnnotationPresent(javax.persistence.Entity.class))
+                    if (!classGetter.getClass(value).isAnnotationPresent(jakarta.persistence.Entity.class))
                 		continue;
             	
                     try {

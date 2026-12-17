@@ -32,9 +32,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
 
-import javax.persistence.EmbeddedId;
-import javax.persistence.Id;
-import javax.persistence.Version;
+import jakarta.persistence.EmbeddedId;
+import jakarta.persistence.Id;
+import jakarta.persistence.Version;
 
 
 
@@ -63,9 +63,9 @@ public class Entity {
 			this.wrappedEntity = entity;
 		}
 		
-        if (entityClass.isAnnotationPresent(javax.persistence.Entity.class)) {
-	        if (!"".equals(entityClass.getAnnotation(javax.persistence.Entity.class).name()))
-	            name = entityClass.getAnnotation(javax.persistence.Entity.class).name();
+        if (entityClass.isAnnotationPresent(jakarta.persistence.Entity.class)) {
+	        if (!"".equals(entityClass.getAnnotation(jakarta.persistence.Entity.class).name()))
+	            name = entityClass.getAnnotation(jakarta.persistence.Entity.class).name();
 	        else
 	            name = entityClass.getName();
         }

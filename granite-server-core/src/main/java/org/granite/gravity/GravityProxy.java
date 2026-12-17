@@ -21,7 +21,7 @@
  */
 package org.granite.gravity;
 
-import javax.servlet.ServletContext;
+import jakarta.servlet.ServletContext;
 
 import flex.messaging.messages.ErrorMessage;
 import org.granite.config.GraniteConfig;

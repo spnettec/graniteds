@@ -21,7 +21,7 @@
  */
 package org.granite.gravity.selector;
 
-import javax.jms.JMSException;
+import jakarta.jms.JMSException;
 
 import flex.messaging.messages.Message;
 

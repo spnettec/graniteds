@@ -31,6 +31,7 @@ import org.granite.config.flex.Destination;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.service.security.RemotingDestinationSecurizer;
+import org.granite.messaging.service.security.SecurityServiceException;
 
 import flex.messaging.messages.RemotingMessage;
 
@@ -216,10 +217,7 @@ public abstract class ServiceInvoker<T extends ServiceFactory> {
             boolean retry = false;
             try {
                 // Check security 2 (security service).
-	            if (config.hasSecurityService() && config.getSecurityService().acceptsContext())
-	                result = config.getSecurityService().authorize(invocationContext);
-	            else
-	                result = invocationContext.invoke();
+                result = authorizeAndInvoke(config, invocationContext);
             } 
             catch (Exception e) {
             	if (retryInvocation(invocationContext, (e instanceof InvocationTargetException ? e.getCause() : e)))
@@ -230,10 +228,7 @@ public abstract class ServiceInvoker<T extends ServiceFactory> {
             
             if (retry) {
                 // Check security 2 (security service).
-	            if (config.hasSecurityService())
-	                result = config.getSecurityService().authorize(invocationContext);
-	            else
-	                result = invocationContext.invoke();
+                result = authorizeAndInvoke(config, invocationContext);
             }
 
         } catch (InvocationTargetException e) {
@@ -258,6 +253,15 @@ public abstract class ServiceInvoker<T extends ServiceFactory> {
     }
     
     
+    private Object authorizeAndInvoke(GraniteConfig config, ServiceInvocationContext context) throws Exception {
+        if (!config.hasSecurityService())
+            return context.invoke();
+        var security = config.getSecurityService();
+        if (!security.acceptsContext())
+            throw SecurityServiceException.newAccessDeniedException();
+        return security.authorize(context);
+    }
+
     private void handleInvocationError(ServiceInvocationContext invocationContext, Throwable error) throws ServiceException {
 		afterInvocationError(invocationContext, error);
         if (invocationListeners != null) {

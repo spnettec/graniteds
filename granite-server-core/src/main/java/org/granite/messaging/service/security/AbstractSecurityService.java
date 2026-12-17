@@ -24,7 +24,7 @@ package org.granite.messaging.service.security;
 import java.io.UnsupportedEncodingException;
 import java.util.Date;
 
-import javax.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpSession;
 
 import org.granite.clustering.DistributedData;
 import org.granite.context.GraniteContext;

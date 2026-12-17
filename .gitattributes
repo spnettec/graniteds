@@ -1,0 +1,4 @@
+# Keep the original line endings in the legacy source trees.
+granite-server-core/src/main/** -text whitespace=cr-at-eol
+granite-server-spring/src/main/** -text whitespace=cr-at-eol
+granite-server-beanvalidation/src/main/** -text whitespace=cr-at-eol

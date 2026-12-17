@@ -27,7 +27,7 @@ import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.Set;
 
-import javax.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpSession;
 
 import org.granite.config.flex.Destination;
 import org.granite.context.GraniteContext;
@@ -131,7 +131,7 @@ public class TideServiceInvoker<T extends ServiceFactory> extends ServiceInvoker
 	    	
 	    	if (validator == null) {
 	    		className = "org.granite.tide.validation.BeanValidation";	    		
-	    		initValidatorWithClassName(className, "javax.validation.ValidatorFactory");
+                initValidatorWithClassName(className, "jakarta.validation.ValidatorFactory");
 	    	}
 	    	
 	    	if (validator == null) {
@@ -164,32 +164,26 @@ public class TideServiceInvoker<T extends ServiceFactory> extends ServiceInvoker
     		}
     		
             Class<?> validatorClass = Thread.currentThread().getContextClassLoader().loadClass(className);
-            try {
-            	Constructor<?> c = validatorClass.getConstructor(constructorArgClass);
-            	validator = (EntityValidator)c.newInstance(constructorArg);
+            if (constructorArg != null) {
+                try {
+                    Constructor<?> c = validatorClass.getConstructor(constructorArgClass);
+                    validator = (EntityValidator)c.newInstance(constructorArg);
+                    return;
+                }
+                catch (NoSuchMethodException e) {
+                    // Custom validators may only declare a no-arg constructor.
+                }
             }
-            catch (NoSuchMethodException e) {            	
-            	validator = (EntityValidator)validatorClass.newInstance();
-            }
-            catch (InvocationTargetException e) {
-            	log.error(e, "Could not initialize Tide validator " + className + " with argument of type " + constructorArgClassName);
-            }
+            validator = (EntityValidator)validatorClass.getDeclaredConstructor().newInstance();
         }
-        catch (ClassNotFoundException e) {
-            // Ignore: Hibernate Validator not present
+        catch (ClassNotFoundException | NoClassDefFoundError e) {
+            // Bean Validation is optional in the core module.
         }
-        catch (NoClassDefFoundError e) {
-            // Ignore: Hibernate Validator not present
-        }
-        catch (IllegalAccessException e) {
-            // Ignore: Hibernate Validator not present
-        }
-        catch (InstantiationException e) {
-            // Ignore: Hibernate Validator not present
+        catch (ReflectiveOperationException e) {
+            log.error(e, "Could not initialize Tide validator " + className);
         }
     }
-    
-    
+
     public InvalidValue[] validateObject(Object entity, String propertyName, Object value) {
     	initValidator();
         if (entity != null && validator != null)

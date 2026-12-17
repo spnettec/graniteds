@@ -21,7 +21,7 @@
  */
 package org.granite.gravity.selector;
 
-import javax.jms.JMSException;
+import jakarta.jms.JMSException;
 
 /**
  * An expression which performs an operation on two expression values

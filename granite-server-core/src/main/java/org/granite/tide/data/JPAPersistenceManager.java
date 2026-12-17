@@ -24,7 +24,7 @@ package org.granite.tide.data;
 import java.io.Serializable;
 import java.util.List;
 
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 import org.granite.logging.Logger;
 import org.granite.tide.TideTransactionManager;

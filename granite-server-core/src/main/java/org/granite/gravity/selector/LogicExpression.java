@@ -21,7 +21,7 @@
  */
 package org.granite.gravity.selector;
 
-import javax.jms.JMSException;
+import jakarta.jms.JMSException;
 
 /**
  * A filter performing a comparison of two objects

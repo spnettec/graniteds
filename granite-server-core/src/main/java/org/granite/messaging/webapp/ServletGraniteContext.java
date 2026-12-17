@@ -36,20 +36,20 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import javax.servlet.AsyncContext;
-import javax.servlet.DispatcherType;
-import javax.servlet.RequestDispatcher;
-import javax.servlet.ServletContext;
-import javax.servlet.ServletException;
-import javax.servlet.ServletInputStream;
-import javax.servlet.ServletOutputStream;
-import javax.servlet.ServletRequest;
-import javax.servlet.ServletResponse;
-import javax.servlet.http.Cookie;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-import javax.servlet.http.HttpSession;
-import javax.servlet.http.Part;
+import jakarta.servlet.AsyncContext;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.Part;
 
 import org.granite.clustering.TransientReference;
 import org.granite.clustering.TransientReferenceHolder;
@@ -192,6 +192,33 @@ public class ServletGraniteContext extends GraniteContext {
     
     
     private class BasicRequest implements HttpServletRequest {
+        // A synthetic Gravity context has no live HTTP connection.
+        private final String requestId = java.util.UUID.randomUUID().toString();
+
+        @Override
+        public String getRequestId() { return requestId; }
+
+        @Override
+        public String getProtocolRequestId() { return ""; }
+
+        @Override
+        public jakarta.servlet.ServletConnection getServletConnection() {
+            throw new UnsupportedOperationException("No transport for a synthetic request");
+        }
+
+        @Override
+        public long getContentLengthLong() { return getContentLength(); }
+
+        @Override
+        public String changeSessionId() {
+            throw new IllegalStateException("Cannot rotate a session without an HTTP request");
+        }
+
+        @Override
+        public <T extends jakarta.servlet.http.HttpUpgradeHandler> T upgrade(Class<T> handlerClass)
+                throws jakarta.servlet.ServletException {
+            throw new jakarta.servlet.ServletException("Cannot upgrade a synthetic request");
+        }
     	
     	private Map<String, Object> attributes = new HashMap<String, Object>();
     	
@@ -458,6 +485,15 @@ public class ServletGraniteContext extends GraniteContext {
     }
     
     private class BasicResponse implements HttpServletResponse {
+        @Override
+        public void setContentLengthLong(long length) {
+            // No response body is sent for a synthetic request.
+        }
+
+        @Override
+        public void sendRedirect(String location, int status, boolean clearBuffer) {
+            throw new UnsupportedOperationException("No transport for a redirect");
+        }
 
 		public void flushBuffer() throws IOException {
 		}

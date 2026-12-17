@@ -27,7 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import javax.servlet.ServletException;
+import jakarta.servlet.ServletException;
 
 import org.granite.config.flex.Destination;
 import org.granite.context.GraniteContext;
@@ -56,7 +56,7 @@ public class ExtendedServiceExceptionHandler extends DefaultServiceExceptionHand
     static {
         Class<?> exception = null;
         try {
-            exception = Thread.currentThread().getContextClassLoader().loadClass("javax.ejb.EJBException");
+            exception = Thread.currentThread().getContextClassLoader().loadClass("jakarta.ejb.EJBException");
         }
         catch (Exception e) {
         }

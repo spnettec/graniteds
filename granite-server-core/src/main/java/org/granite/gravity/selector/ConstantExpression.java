@@ -23,7 +23,7 @@ package org.granite.gravity.selector;
 
 import java.math.BigDecimal;
 
-import javax.jms.JMSException;
+import jakarta.jms.JMSException;
 
 /**
  * Represents a constant expression

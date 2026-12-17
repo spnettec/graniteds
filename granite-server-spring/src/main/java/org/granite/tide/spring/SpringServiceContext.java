@@ -30,7 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import javax.servlet.ServletContext;
+import jakarta.servlet.ServletContext;
 
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
@@ -361,7 +361,7 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
         			tm = new SpringTransactionManager((PlatformTransactionManager)ptms.values().iterator().next());
         		}
                 
-				Class<?> emfClass = TypeUtil.forName("javax.persistence.EntityManagerFactory");
+				Class<?> emfClass = TypeUtil.forName("jakarta.persistence.EntityManagerFactory");
 	            Class<?> pcmClass = TypeUtil.forName("org.granite.tide.data.JPAPersistenceManager");
 	            Constructor<?>[] cs = pcmClass.getConstructors();
 	            if (tm != null) {

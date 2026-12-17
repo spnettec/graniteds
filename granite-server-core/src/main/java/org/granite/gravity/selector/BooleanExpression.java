@@ -21,7 +21,7 @@
  */
 package org.granite.gravity.selector;
 
-import javax.jms.JMSException;
+import jakarta.jms.JMSException;
 
 /**
  * A BooleanExpression is an expression that always

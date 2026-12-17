@@ -23,7 +23,7 @@ package org.granite.tide.spring;
 
 import java.util.Map;
 
-import javax.servlet.ServletContext;
+import jakarta.servlet.ServletContext;
 
 import org.granite.config.flex.Destination;
 import org.granite.context.GraniteContext;
@@ -35,7 +35,6 @@ import org.granite.messaging.service.ServiceInvoker;
 import org.granite.messaging.webapp.HttpGraniteContext;
 import org.granite.tide.TideServiceInvoker;
 import org.granite.tide.data.PersistenceExceptionConverter;
-import org.granite.util.TypeUtil;
 import org.granite.util.XMap;
 import org.springframework.context.ApplicationContext;
 import org.springframework.web.context.support.WebApplicationContextUtils;
@@ -122,18 +121,9 @@ public class SpringServiceFactory extends ServiceFactory {
                 throw new RuntimeException("More than one SpringServiceContext bean found");
             else if (beans.size() == 1)
                 tideContext = (SpringServiceContext)beans.values().iterator().next();
-            else {
-            	// Try to create Spring MVC context when Spring MVC available
-            	String className = "org.granite.tide.spring.SpringMVCServiceContext";
-            	try {
-            		Class<SpringServiceContext> clazz = TypeUtil.forName(className, SpringServiceContext.class);
-            		tideContext = clazz.getConstructor(ApplicationContext.class).newInstance(springContext);
-            	}
-            	catch (Exception e) {
-            		tideContext = new SpringServiceContext(springContext);
-            	}
-            }
-            
+            else
+                tideContext = new SpringServiceContext(springContext);
+
             String persistenceManagerBeanName = destination.getProperties().get(PERSISTENCE_MANAGER_BEAN_NAME);
         	tideContext.setPersistenceManagerBeanName(persistenceManagerBeanName);
         	

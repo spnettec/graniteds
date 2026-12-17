@@ -24,8 +24,13 @@
 <!DOCTYPE granite-config PUBLIC "-//Granite Data Services//DTD granite-config internal//EN"
     "http://www.graniteds.org/public/dtd/3.0.0/granite-config.dtd">
 
-<granite-config scan="true">
+<granite-config scan="false">
     
+    <!-- Allow protocol types only. Applications can register a DTO-aware AMF3DeserializerSecurizer. -->
+    <amf3-deserializer-securizer type="org.granite.messaging.amf.io.RegexAMF3DeserializerSecurizer"
+        param="flex\.messaging\.messages\.(CommandMessage|RemotingMessage|AcknowledgeMessage|ErrorMessage|AsyncMessage)
+              |flex\.messaging\.io\.(ArrayCollection|ObjectProxy)
+              |org\.granite\.tide\.invocation\.(InvocationCall|InvocationResult|ContextResult|ContextUpdate|ContextEvent)"/>
     <tide-components>
         <tide-component annotated-with="org.granite.messaging.service.annotations.RemoteDestination"/>
         <tide-component annotated-with="org.granite.tide.annotations.TideEnabled"/>

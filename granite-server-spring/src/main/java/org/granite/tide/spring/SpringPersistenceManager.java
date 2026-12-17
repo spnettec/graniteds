@@ -25,11 +25,7 @@ import org.granite.logging.Logger;
 import org.granite.tide.TidePersistenceManager;
 import org.granite.tide.TideTransactionManager;
 import org.granite.tide.data.AbstractTidePersistenceManager;
-import org.granite.tide.data.JDOPersistenceManager;
 import org.granite.tide.data.NoPersistenceManager;
-import org.granite.util.TypeUtil;
-import org.springframework.orm.hibernate3.HibernateTransactionManager;
-import org.springframework.orm.jdo.JdoTransactionManager;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -52,47 +48,6 @@ public class SpringPersistenceManager implements TidePersistenceManager {
 		if (transactionManager instanceof JpaTransactionManager) {
 			pm = new SpringJPAPersistenceManager((JpaTransactionManager)transactionManager, tm);
 			return;
-		}
-		
-		if (transactionManager instanceof JdoTransactionManager) {
-			pm = new JDOPersistenceManager(((JdoTransactionManager)transactionManager).getPersistenceManagerFactory(), tm);
-			return;
-		}
-		
-		// Check for Hibernate 3
-		if (transactionManager instanceof HibernateTransactionManager) {
-			try {
-				Object sf = transactionManager.getClass().getMethod("getSessionFactory").invoke(transactionManager);
-				Class<?> sfClass = TypeUtil.forName("org.hibernate.SessionFactory");
-				pm = (TidePersistenceManager)TypeUtil.newInstance("org.granite.tide.hibernate.HibernatePersistenceManager", 
-						new Class<?>[] { sfClass, TideTransactionManager.class }, new Object[] { sf, tm });
-			}
-			catch (Exception e) {
-				log.error("Could not setup Hibernate 3 persistence manager, lazy-loading disabled. Check that granite-hibernate.jar is present in the classpath.");
-				pm = new NoPersistenceManager();
-			}
-			return;
-		}
-		
-		// Check for Hibernate 4
-		try {
-			Class<?> hibernate4TM = TypeUtil.forName("org.springframework.orm.hibernate4.HibernateTransactionManager");
-			if (hibernate4TM.isInstance(transactionManager)) {
-				try {
-					Object sf = transactionManager.getClass().getMethod("getSessionFactory").invoke(transactionManager);
-					Class<?> sfClass = TypeUtil.forName("org.hibernate.SessionFactory");
-					pm = (TidePersistenceManager)TypeUtil.newInstance("org.granite.tide.hibernate4.HibernatePersistenceManager", 
-							new Class<?>[] { sfClass, TideTransactionManager.class }, new Object[] { sf, tm });
-				}
-				catch (Exception e) {
-					log.error("Could not setup Hibernate 4 persistence manager, lazy-loading disabled. Check that granite-hibernate4.jar is present in the classpath.");
-					pm = new NoPersistenceManager();
-				}
-				return;
-			}
-		}
-		catch (ClassNotFoundException e) {
-			// Hibernate 4 not installed
 		}
 		
 		log.error("Unsupported Spring TransactionManager, lazy-loading disabled");

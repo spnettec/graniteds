@@ -1,0 +1,64 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.github.heyoulin.graniteds</groupId>
+    <artifactId>granite-boot4-parent</artifactId>
+    <version>3.0.2.GA-boot4-r1</version>
+    <packaging>pom</packaging>
+    <name>GraniteDS for Spring Boot 4</name>
+    <description>Jakarta Servlet 6.1 and Spring MVC 7 port of the GraniteDS 3.0.2.GA server</description>
+    <url>https://github.com/spnettec/graniteds/tree/springboot4</url>
+    <licenses>
+        <license>
+            <name>GNU Lesser General Public License, version 2.1</name>
+            <url>https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html</url>
+        </license>
+    </licenses>
+    <scm>
+        <connection>scm:git:https://github.com/spnettec/graniteds.git</connection>
+        <url>https://github.com/spnettec/graniteds</url>
+    </scm>
+    <properties>
+        <java.version>21</java.version>
+        <project.build.outputTimestamp>2026-12-17T00:00:00Z</project.build.outputTimestamp>
+    </properties>
+    <modules>
+        <module>granite-server-core</module>
+        <module>granite-server-beanvalidation</module>
+        <module>granite-server-spring</module>
+    </modules>
+    <build>
+        <testResources>
+            <testResource><directory>src/boot4-test/resources</directory></testResource>
+        </testResources>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <includes><include>LICENSE.txt</include></includes>
+                <targetPath>META-INF</targetPath>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>attach-sources</id>
+                        <goals><goal>jar-no-fork</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

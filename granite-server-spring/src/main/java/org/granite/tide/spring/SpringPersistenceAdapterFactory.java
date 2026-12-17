@@ -21,14 +21,12 @@
  */
 package org.granite.tide.spring;
 
-import javax.persistence.EntityManager;
+import jakarta.persistence.EntityManager;
 
 import org.granite.logging.Logger;
 import org.granite.tide.data.JPAPersistenceAdapter;
 import org.granite.tide.data.TidePersistenceAdapter;
 import org.granite.tide.data.TidePersistenceAdapterFactory;
-import org.granite.util.TypeUtil;
-import org.springframework.orm.hibernate3.HibernateTransactionManager;
 import org.springframework.orm.jpa.EntityManagerFactoryUtils;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -36,7 +34,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * 	Implementation of TidePersistenceAdapterFactory for Spring
- *  Detects the platform transaction manager and creates Hibernate or JPA persistence adapters accordingly
+ *  Detects the platform transaction manager and creates JPA persistence adapters accordingly
  *  
  * 	@author William Drai
  */
@@ -51,25 +49,12 @@ public class SpringPersistenceAdapterFactory implements TidePersistenceAdapterFa
 	}
 	
 	public TidePersistenceAdapter newPersistenceAdapter() {
-		if (transactionManager instanceof HibernateTransactionManager) {
-			try {
-				// Use reflection to avoid runtime dependency on Hibernate
-				Object sf = transactionManager.getClass().getMethod("getSessionFactory").invoke(transactionManager);
-				Class<?> sfClass = TypeUtil.forName("org.hibernate.SessionFactory");
-				return (TidePersistenceAdapter)TypeUtil.newInstance("org.granite.tide.hibernate.HibernatePersistenceAdapter",
-						new Class<?>[] { sfClass }, new Object[] { sf });
-			}
-			catch (Exception e) {
-				log.error("Could not setup Hibernate persistence adapter, incremental changes disabled. Check that granite-hibernate.jar is present in the classpath.");
-				return null;
-			}
-		}
-		else if (transactionManager instanceof JpaTransactionManager) {
+		if (transactionManager instanceof JpaTransactionManager) {
 			EntityManager em = EntityManagerFactoryUtils.getTransactionalEntityManager(((JpaTransactionManager)transactionManager).getEntityManagerFactory());
 			return new JPAPersistenceAdapter(em);
 		}
 		
-		log.error("Unsupported Spring TransactionManager, incremental change s disabled. You may ");
+		log.error("Unsupported Spring TransactionManager, incremental changes disabled.");
 		return null;
 	}
 }

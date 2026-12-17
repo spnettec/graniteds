@@ -1,0 +1,22 @@
+{
+  "properties": [
+    {
+      "name": "graniteds.amf.enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Register the Tide AMF endpoint in Spring MVC. Requires an application SecurityService."
+    },
+    {
+      "name": "graniteds.amf.path",
+      "type": "java.lang.String",
+      "defaultValue": "/graniteamf/amf.txt",
+      "description": "Exact path relative to the servlet context."
+    },
+    {
+      "name": "graniteds.amf.destination",
+      "type": "java.lang.String",
+      "defaultValue": "server",
+      "description": "AMF destination for Tide component calls."
+    }
+  ]
+}

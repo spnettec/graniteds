@@ -1,3 +1,7 @@
+== Spring Boot 4 server port
+
+See link:BOOT4.md[the Maven build, supported modules and AMF configuration] for this branch. The original project notes follow.
+
 == Source Distribution / Readme
 ===== +http://www.graniteds.org+ | +http://www.granitedataservices.com+
 

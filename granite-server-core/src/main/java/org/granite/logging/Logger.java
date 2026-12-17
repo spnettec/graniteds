@@ -36,27 +36,6 @@ public abstract class Logger {
 
 	public static final String LOGGER_IMPL_SYSTEM_PROPERTY = "org.granite.logger.impl";
 
-    private static final boolean slf4jAvailable;
-	private static final boolean log4jAvailable;
-	static {
-		boolean slf4j = false;
-        boolean log4j = false;
-		try {
-            TypeUtil.forName("org.slf4j.Logger");
-            slf4j = true;
-        }
-        catch (Exception e) {
-            try {
-			    TypeUtil.forName("org.apache.log4j.Logger");
-			    log4j = true;
-		    }
-            catch (Exception f) {
-            }
-		}
-        slf4jAvailable = slf4j;
-		log4jAvailable = log4j;
-	}
-	
     private final Object loggerImpl;
     private final LoggingFormatter formatter;
 
@@ -125,8 +104,7 @@ public abstract class Logger {
     	for (Logger logger : loader)
     		return logger;
     	
-        return slf4jAvailable ? new Slf4jLogger(name, formatter) :
-                (log4jAvailable ? new Log4jLogger(name, formatter) : new JdkLogger(name, formatter));
+        return new Slf4jLogger(name, formatter);
     }
 
     ///////////////////////////////////////////////////////////////////////////

@@ -23,8 +23,8 @@ package org.granite.tide.data;
 
 import java.io.Serializable;
 
-import javax.persistence.EntityManager;
-import javax.persistence.OptimisticLockException;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.OptimisticLockException;
 
 
 /**

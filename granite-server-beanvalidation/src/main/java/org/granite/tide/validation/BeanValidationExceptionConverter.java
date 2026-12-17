@@ -26,8 +26,8 @@ import java.util.Set;
 
 import org.granite.messaging.service.ExceptionConverter;
 import org.granite.messaging.service.ServiceException;
-import javax.validation.ConstraintViolationException;
-import javax.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.ConstraintViolation;
 
 /**
  * @author William DRAI
