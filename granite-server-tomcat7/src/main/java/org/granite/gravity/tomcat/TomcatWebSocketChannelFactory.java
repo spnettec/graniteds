@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -22,11 +22,11 @@
 package org.granite.gravity.tomcat;
 
 import org.granite.gravity.AbstractChannelFactory;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 
 public class TomcatWebSocketChannelFactory extends AbstractChannelFactory<TomcatWebSocketChannel> {
 	
-	public TomcatWebSocketChannelFactory(Gravity gravity) {
+	public TomcatWebSocketChannelFactory(GravityInternal gravity) {
 		super(gravity);
 	}
 

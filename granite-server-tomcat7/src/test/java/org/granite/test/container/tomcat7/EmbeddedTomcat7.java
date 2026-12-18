@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,18 +21,17 @@
  */
 package org.granite.test.container.tomcat7;
 
-import org.apache.catalina.Host;
-import org.apache.catalina.startup.CatalinaProperties;
-import org.apache.catalina.startup.Tomcat;
-import org.granite.test.container.Utils;
-import org.granite.test.container.EmbeddedContainer;
-import org.jboss.shrinkwrap.api.exporter.ZipExporter;
-import org.jboss.shrinkwrap.api.spec.WebArchive;
-
 import java.io.File;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+
+import org.apache.catalina.Host;
+import org.apache.catalina.startup.CatalinaProperties;
+import org.apache.catalina.startup.Tomcat;
+import org.granite.test.container.EmbeddedContainer;
+import org.granite.test.container.Utils;
+import org.jboss.shrinkwrap.api.exporter.ZipExporter;
+import org.jboss.shrinkwrap.api.spec.WebArchive;
 
 /**
  * Created by william on 30/09/13.
@@ -45,10 +44,6 @@ public class EmbeddedTomcat7 implements Runnable, EmbeddedContainer {
     private File appBase;
     private File warFile;
     private Thread serverThread;
-
-    public EmbeddedTomcat7(WebArchive war) throws Exception {
-        this(war, false);
-    }
 
     public EmbeddedTomcat7(WebArchive war, boolean persistSessions) throws Exception {
         tomcatHome = File.createTempFile("emb-t7-", "");
@@ -66,14 +61,18 @@ public class EmbeddedTomcat7 implements Runnable, EmbeddedContainer {
         tomcat = new Tomcat();
         tomcat.setPort(8787);
         tomcat.setBaseDir(tomcatHome.getAbsolutePath());
+        tomcat.addUser("user", "user00");
+        tomcat.addRole("user", "user");
         host = tomcat.getHost();
         host.setAppBase(appBase.getAbsolutePath());
         host.setAutoDeploy(false);
         host.setDeployOnStartup(true);
         host.setConfigClass(EmbeddedContextConfig.class.getCanonicalName());
 
+        war.addAsLibraries(new File("granite-server-core/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
+        war.addAsLibraries(new File("granite-server-servlet3/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
         war.addAsLibraries(new File("granite-server-tomcat7/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
-        war.setWebXML(new File("granite-server-tomcat7/src/test/resources/web-websocket.xml"));
+        initWar(war);
 
         warFile = new File(appBase, war.getName());
         if (warFile.exists())
@@ -81,6 +80,10 @@ public class EmbeddedTomcat7 implements Runnable, EmbeddedContainer {
 
         war.as(ZipExporter.class).exportTo(warFile, true);
         tomcat.addWebapp("/" + warFile.getName().substring(0, warFile.getName().lastIndexOf(".")), warFile.getAbsolutePath());
+    }
+
+    protected void initWar(WebArchive war) {
+        war.setWebXML(new File("granite-server-tomcat7/src/test/resources/web-websocket.xml"));
     }
 
     private CountDownLatch waitForStart = new CountDownLatch(1);
@@ -153,4 +156,5 @@ public class EmbeddedTomcat7 implements Runnable, EmbeddedContainer {
             }
             path.delete();
         }
-    }}
+    }
+}

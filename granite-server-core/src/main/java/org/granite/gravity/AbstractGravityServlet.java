@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -29,6 +29,8 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+
+import org.granite.util.ContentType;
 
 import flex.messaging.messages.CommandMessage;
 import flex.messaging.messages.Message;
@@ -77,25 +79,21 @@ public class AbstractGravityServlet extends HttpServlet {
 
 	///////////////////////////////////////////////////////////////////////////
 	// AMF (de)serialization methods.
-
-    protected void rejectJMFContentType(HttpServletRequest request) throws ServletException {
-        GravityServletUtil.rejectJMFContentType(request);
-    }
 	
-	protected Gravity initializeRequest(Gravity gravity, HttpServletRequest request, HttpServletResponse response) {
+	protected GravityInternal initializeRequest(GravityInternal gravity, HttpServletRequest request, HttpServletResponse response) {
 		return GravityServletUtil.initializeRequest(getServletConfig(), gravity, request, response);
 	}
 
-	protected Message[] deserialize(Gravity gravity, HttpServletRequest request) throws ClassNotFoundException, IOException, ServletException {
+	protected Message[] deserialize(GravityInternal gravity, HttpServletRequest request) throws ClassNotFoundException, IOException {
 		return GravityServletUtil.deserialize(gravity, request);
 	}
 	
-	protected Message[] deserialize(Gravity gravity, HttpServletRequest request, InputStream is) throws ClassNotFoundException, IOException, ServletException {
+	protected Message[] deserialize(GravityInternal gravity, HttpServletRequest request, InputStream is) throws ClassNotFoundException, IOException {
 		return GravityServletUtil.deserialize(gravity, request, is);
 	}
 	
-	protected void serialize(Gravity gravity, HttpServletResponse response, Message[] messages) throws IOException {
-		GravityServletUtil.serialize(gravity, response, messages);
+	protected void serialize(GravityInternal gravity, HttpServletResponse response, Message[] messages, ContentType contentType) throws ServletException, IOException {
+		GravityServletUtil.serialize(gravity, response, messages, contentType);
 	}
 	
 	protected void cleanupRequest(HttpServletRequest request) {

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,7 +19,6 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-
 package org.granite.generator.as3;
 
 import java.io.Serializable;
@@ -109,6 +108,9 @@ public class DefaultAs3TypeFactory implements As3TypeFactory {
 
 	@Override
 	public ClientType getAs3Type(Class<?> jType) {
+		if (jType.isAnnotation())
+			return null;
+		
         As3Type as3Type = getFromCache(jType);
 
         if (as3Type == null) {

@@ -1,6 +1,6 @@
 /*
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -185,6 +185,10 @@ package org.granite.tide.data {
         public function setServerSession(serverSession:ServerSession):void {
             _mergeContext.serverSession = serverSession;
         }
+		
+		public function get merging():Boolean {
+			return _mergeContext.merging;
+		}
 
         /**
          *	@private 	
@@ -473,8 +477,15 @@ package org.granite.tide.data {
                 return null;
             
             for (var i:int = 0; i < refs.length; i++) {
-                if (refs[i] is Array && refs[i][0] is String)
-                    return [ _entitiesByUID.get(refs[i][0] as String), refs[i][1] ];
+                if (refs[i] is Array && refs[i][0] is String) {
+                    var owner:Object = _entitiesByUID.get(refs[i][0] as String);
+                    if (owner == null) {	// Owner has probably been garbage collected, cleanup ref
+                        refs.splice(i, 1);
+                        i--;
+                    }
+                    else
+                        return [ owner, refs[i][1] ];
+                }
             }
             return null;
         }
@@ -492,8 +503,15 @@ package org.granite.tide.data {
 
             var owners:Array = [];
             for (var i:int = 0; i < refs.length; i++) {
-                if (refs[i] is Array && refs[i][0] is String)
-                    owners.push([ _entitiesByUID.get(refs[i][0] as String), refs[i][1] ]);
+                if (refs[i] is Array && refs[i][0] is String) {
+                    var owner:Object = _entitiesByUID.get(refs[i][0] as String);
+                    if (owner == null) {	// Owner has probably been garbage collected, cleanup ref
+                        refs.splice(i, 1);
+                        i--;
+                    }
+                    else
+                        owners.push([ owner, refs[i][1] ]);
+                }
             }
             return owners;
         }
@@ -947,19 +965,15 @@ package org.granite.tide.data {
                     		versionChangeCache[dest] = true;
                     		
 							var entityChanged:Boolean = _dirtyCheckContext.isEntityChanged(IEntity(dest));
-                    		if (_mergeContext.externalData && entityChanged) {
+                    		if (_mergeContext.externalData && entityChanged && _dirtyCheckContext.checkAndMarkNotDirty(IEntity(dest), obj)) {
                     			// Conflict between externally received data and local modifications
-                    			log.error("conflict with external data detected on {0} (current: {1}, received: {2})",
+                    			log.warn("conflict with external data detected on {0} (current: {1}, received: {2})",
                     				BaseContext.toString(dest), oldVersion, newVersion);
                     			
-								if (_dirtyCheckContext.checkAndMarkNotDirty(IEntity(dest), obj)) {
-									// Incoming data is different from local data
-	                				_mergeContext.addConflict(dest as IEntity, obj as IEntity);
-	                    			
-	                    			ignore = true;
-								}
-								else
-									_mergeContext.mergeUpdate = true;
+								// Incoming data is different from local data
+                				_mergeContext.addConflict(dest as IEntity, obj as IEntity);
+                    			
+                    			ignore = true;
                     		}
                     		else
                     			_mergeContext.mergeUpdate = true;
@@ -1023,13 +1037,14 @@ package org.granite.tide.data {
 			
 			if (_mergeContext.uninitializing && parent is IEntity && propertyName != null) {
 				var desc:EntityDescriptor = _context.meta_tide.getEntityDescriptor(IEntity(parent));
-				if (desc.versionPropertyName != null && !isNaN(parent[desc.versionPropertyName]) && desc.lazy[propertyName]
-					&& previous is IPersistentCollection && IPersistentCollection(previous).isInitialized()) {
-					
-					log.debug("uninitialize lazy collection {0}", BaseContext.toString(previous));
+				if (desc.versionPropertyName != null && !isNaN(parent[desc.versionPropertyName]) && desc.lazy[propertyName]) {					
 					_mergeContext.pushMerge(coll, previous);
-
-					IPersistentCollection(previous).uninitialize();
+					
+					if (previous is IPersistentCollection && IPersistentCollection(previous).isInitialized()) {
+						log.debug("uninitialize lazy collection {0}", BaseContext.toString(previous));
+						IPersistentCollection(previous).uninitialize();
+					}
+					
 					return IList(previous);
 				}
 			}
@@ -1227,12 +1242,14 @@ package org.granite.tide.data {
 			
             if (_mergeContext.uninitializing && parent is IEntity && propertyName != null) {
 				var desc:EntityDescriptor = _context.meta_tide.getEntityDescriptor(IEntity(parent));
-				if (desc.versionPropertyName != null && !isNaN(parent[desc.versionPropertyName]) && desc.lazy[propertyName] 
-					&& previous is IPersistentCollection && IPersistentCollection(previous).isInitialized()) {
-					
-                    log.debug("uninitialize lazy map {0}", BaseContext.toString(previous));
+				if (desc.versionPropertyName != null && !isNaN(parent[desc.versionPropertyName]) && desc.lazy[propertyName]) {					
 					_mergeContext.pushMerge(map, previous);
-                    IPersistentCollection(previous).uninitialize();
+					
+					if (previous is IPersistentCollection && IPersistentCollection(previous).isInitialized()) {
+	                    log.debug("uninitialize lazy map {0}", BaseContext.toString(previous));
+	                    IPersistentCollection(previous).uninitialize();
+					}
+					
                     return IMap(previous);
                 }
             }

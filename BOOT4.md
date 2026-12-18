@@ -1,7 +1,8 @@
 # GraniteDS AMF on Spring Boot 4
 
 This branch ports the server-side AMF and Tide component path from
-[GraniteDS 3.0.2.GA](https://github.com/graniteds/graniteds/tree/6f756c172ee3f7b9ea448651883c809ca1ac8604).
+[upstream master at 7ec0ac33](https://github.com/graniteds/graniteds/tree/7ec0ac330273935006d9cfce47aec07c61eb0ef1)
+(3.1.1-SNAPSHOT). The Maven version identifies the Boot 4 build of this fork.
 It builds from source on JDK 21. The tested stack uses Spring Boot 4.2.0,
 Spring Framework 7.1 and embedded Tomcat 11 with Jakarta Servlet 6.1.
 
@@ -10,7 +11,10 @@ Spring Framework 7.1 and embedded Tomcat 11 with Jakarta Servlet 6.1.
 Run `mvn clean verify` at the root to run the port's tests. Run `mvn install`
 to use the artifacts from your local Maven repository. The Maven build
 selects the server core, Jakarta Bean Validation and Spring integration.
-The other Gradle projects and their historical test suites are outside this port.
+As in the upstream Gradle build, the core JAR includes the sources from
+`granite-common`, `granite-amf` and `granite-jmf` and the shared configuration
+schemas. The other Gradle projects and their historical tests remain outside
+the Maven build.
 
 Use the following dependency in a Boot Web MVC application with
 `spring-boot-starter-webmvc` and an embedded servlet container.
@@ -19,13 +23,27 @@ Use the following dependency in a Boot Web MVC application with
 <dependency>
     <groupId>com.github.heyoulin.graniteds</groupId>
     <artifactId>granite-server-spring-boot4</artifactId>
-    <version>3.0.2.GA-boot4-r1</version>
+    <version>3.1.1-boot4-r1</version>
 </dependency>
 ```
 
 Keep the original 3.x server JARs off the application's classpath. The Java
 package names and AMF type aliases are intentionally preserved. The two builds
 would otherwise provide duplicate classes.
+
+## Upgrading from the 3.0.2.GA port
+
+Recompile server applications and upgrade the three JARs together. The upstream
+Java APIs changed in several places.
+
+* Return the authenticated `java.security.Principal` from `SecurityService.login`.
+* Use `Property.getValue` and `Property.setValue` in custom externalizers.
+* Assign `GraniteContext.getGraniteConfig()` to a typed `GraniteConfig` before
+  accessing server-specific settings.
+
+The embedded Tomcat test replays a Tide request produced by the previous
+codec. Check your application's aliases, field order and authorization policies
+with its own client before rollout.
 
 ## Enable the endpoint
 

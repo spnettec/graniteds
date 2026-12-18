@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -47,8 +47,8 @@ import org.granite.messaging.jmf.SharedContext;
 import org.granite.messaging.jmf.codec.ExtendedObjectCodec;
 import org.granite.messaging.jmf.codec.ExtendedObjectCodecService;
 import org.granite.messaging.reflect.Reflection;
-import org.granite.scan.ServiceLoader;
 import org.granite.util.JMFAMFUtil;
+import org.granite.util.ServiceLoader;
 import org.granite.util.ServletParams;
 
 

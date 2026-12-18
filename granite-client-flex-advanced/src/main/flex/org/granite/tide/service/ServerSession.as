@@ -1,6 +1,6 @@
 /*
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -110,7 +110,7 @@ package org.granite.tide.service {
         public var disconnected:Boolean = false;
 
 
-        public function ServerSession(contextRoot:String = "", secure:Boolean = false, serverName:String = "", serverPort:String = "", destination:String = "server"):void {
+        public function ServerSession(contextRoot:String = null, secure:Boolean = false, serverName:String = null, serverPort:String = null, destination:String = "server"):void {
             _destination = destination;
             _serverApp = new SimpleServerApp(contextRoot, secure, serverName, serverPort);
 
@@ -728,7 +728,7 @@ package org.granite.tide.service {
 
             dispatchEvent(new TidePluginEvent(Tide.PLUGIN_LOGOUT, { serverSession: this }));
 
-            if (ro.channelSet) {
+            if (ro.channelSet && ro.channelSet.authenticated) {
                 var asyncToken:AsyncToken = ro.channelSet.logout();	// Workaround described in BLZ-310
                 asyncToken.addResponder(new Responder(logoutComplete, logoutFault));
                 checkWaitForLogout();

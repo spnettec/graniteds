@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -32,18 +32,19 @@ import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
 import javax.tools.ToolProvider;
 
-import org.junit.Assert;
-
 import org.granite.generator.Generator;
 import org.granite.generator.as3.JavaAs3GroovyTransformer;
 import org.granite.generator.as3.JavaAs3Input;
 import org.granite.generator.as3.JavaAs3Output;
 import org.granite.generator.gsp.GroovyTemplate;
 import org.granite.generator.java.JavaGroovyTransformer;
+import org.granite.generator.javafx.DefaultJavaFX8TypeFactory;
+import org.granite.generator.javafx.DefaultJavaFXTypeFactory;
 import org.granite.test.generator.MockJavaAs3GroovyConfiguration;
 import org.granite.test.generator.MockJavaFXGroovyConfiguration;
 import org.granite.test.generator.MockListener;
 import org.granite.test.generator.Util;
+import org.junit.Assert;
 import org.junit.Test;
 
 public class TestGenEntity {
@@ -229,6 +230,31 @@ public class TestGenEntity {
 	}
 	
 	@Test
+	public void testTideTemplateJFXEntityDate() throws Exception {
+		MockJavaFXGroovyConfiguration config = new MockJavaFXGroovyConfiguration();
+		config.setTide(true);
+		config.addFileSetClasses(Entity6.class);
+		config.setAs3TypeFactory(new DefaultJavaFX8TypeFactory());
+		JavaGroovyTransformer provider = new JavaGroovyTransformer(config, new MockListener()) {
+			@Override
+			public boolean isOutdated(JavaAs3Input input, GroovyTemplate template, File outputFile, boolean hasBaseTemplate) {
+				return true;
+			}
+		};
+		Generator generator = new Generator(config);
+		generator.add(provider);
+		JavaAs3Input input = new JavaAs3Input(Entity6.class, 
+				new File(Entity6.class.getClassLoader().getResource(Entity6.class.getName().replace('.', '/') + ".class").toURI()));
+		JavaAs3Output[] outputs = (JavaAs3Output[])generator.generate(input);
+		
+		Assert.assertEquals("Output", 2, outputs.length);
+		
+		String base = Util.readFile(outputs[0].getFile());
+		Assert.assertTrue("Entity6Base contains name", base.indexOf("private StringProperty name = new SimpleStringProperty(this, \"name\");") >= 0);
+		Assert.assertTrue("Entity6Base contains date", base.indexOf("private ObjectProperty<LocalDateTime> date = new SimpleObjectProperty<LocalDateTime>(this, \"date\");") >= 0);
+	}
+	
+	@Test
 	public void testTideTemplateJFXEntityGDS1128() throws Exception {
 		MockJavaFXGroovyConfiguration config = new MockJavaFXGroovyConfiguration();
 		config.setTide(true);
@@ -285,6 +311,104 @@ public class TestGenEntity {
 			new JavaSourceCodeObject("org.granite.test.generator.entities.Entity1IdBase", Util.readFile(outputs2[0].getFile())),
 			new JavaSourceCodeObject("org.granite.test.generator.entities.Entity1Id", Util.readFile(outputs2[1].getFile()))
 		);
+	}
+	
+	@Test
+	public void testTideTemplateJFXEntityMap() throws Exception {
+		MockJavaFXGroovyConfiguration config = new MockJavaFXGroovyConfiguration();
+		config.setTide(true);
+		config.addFileSetClasses(EntityMap.class, Entity1.class);
+		JavaGroovyTransformer provider = new JavaGroovyTransformer(config, new MockListener()) {
+			@Override
+			public boolean isOutdated(JavaAs3Input input, GroovyTemplate template, File outputFile, boolean hasBaseTemplate) {
+				return true;
+			}
+		};
+		Generator generator = new Generator(config);
+		generator.add(provider);
+		JavaAs3Input input = new JavaAs3Input(EntityMap.class, 
+				new File(EntityMap.class.getClassLoader().getResource(EntityMap.class.getName().replace('.', '/') + ".class").toURI()));
+		JavaAs3Output[] outputs = (JavaAs3Output[])generator.generate(input);
+		
+		Assert.assertEquals("Output", 2, outputs.length);
+		
+		String base = Util.readFile(outputs[0].getFile());
+		Assert.assertTrue("EntityMapBase contains readOnlyMap", base.indexOf("private ReadOnlyMapWrapper<String, Entity1> readOnlyMap = FXPersistentCollections.readOnlyObservablePersistentMap(this, \"readOnlyMap\");") >= 0);
+		Assert.assertTrue("EntityMapBase contains map", base.indexOf("private ReadOnlyMapWrapper<String, Entity1> map = FXPersistentCollections.readOnlyObservablePersistentMap(this, \"map\");") >= 0);
+	}
+	
+	@Test
+	public void testTideTemplateJFXEntityByteArray() throws Exception {
+		MockJavaFXGroovyConfiguration config = new MockJavaFXGroovyConfiguration();
+		config.setTide(true);
+		config.addFileSetClasses(Entity7.class);
+		config.setAs3TypeFactory(new DefaultJavaFX8TypeFactory());
+		JavaGroovyTransformer provider = new JavaGroovyTransformer(config, new MockListener()) {
+			@Override
+			public boolean isOutdated(JavaAs3Input input, GroovyTemplate template, File outputFile, boolean hasBaseTemplate) {
+				return true;
+			}
+		};
+		Generator generator = new Generator(config);
+		generator.add(provider);
+		JavaAs3Input input = new JavaAs3Input(Entity7.class, 
+				new File(Entity7.class.getClassLoader().getResource(Entity6.class.getName().replace('.', '/') + ".class").toURI()));
+		JavaAs3Output[] outputs = (JavaAs3Output[])generator.generate(input);
+		
+		Assert.assertEquals("Output", 2, outputs.length);
+		
+		String base = Util.readFile(outputs[0].getFile());
+		Assert.assertTrue("Entity7Base contains name", base.indexOf("private StringProperty name = new SimpleStringProperty(this, \"name\");") >= 0);
+		Assert.assertTrue("Entity7Base contains byteArray", base.indexOf("private ObjectProperty<Byte[]> byteArray = new SimpleObjectProperty<Byte[]>(this, \"byteArray\");") >= 0);
+		Assert.assertTrue("Entity7Base contains byteArray2", base.indexOf("private ObjectProperty<byte[]> byteArray2 = new SimpleObjectProperty<byte[]>(this, \"byteArray2\");") >= 0);
+	}
+	
+	@Test
+	public void testTideTemplateJFXEntityEnum() throws Exception {
+		MockJavaFXGroovyConfiguration config = new MockJavaFXGroovyConfiguration();
+		config.setTide(true);
+		config.addFileSetClasses(EntityEnum.class);
+		config.setAs3TypeFactory(new DefaultJavaFXTypeFactory());
+		JavaGroovyTransformer provider = new JavaGroovyTransformer(config, new MockListener()) {
+			@Override
+			public boolean isOutdated(JavaAs3Input input, GroovyTemplate template, File outputFile, boolean hasBaseTemplate) {
+				return true;
+			}
+		};
+		Generator generator = new Generator(config);
+		generator.add(provider);
+		JavaAs3Input input = new JavaAs3Input(EntityEnum.class, 
+				new File(EntityEnum.class.getClassLoader().getResource(EntityEnum.class.getName().replace('.', '/') + ".class").toURI()));
+		JavaAs3Output[] outputs = (JavaAs3Output[])generator.generate(input);
+		
+		Assert.assertEquals("Output", 2, outputs.length);
+		
+		String base = Util.readFile(outputs[0].getFile());
+		Assert.assertTrue("EntityEnumBase contains type", base.indexOf("private ObjectProperty<EntityEnum$Type> type = new SimpleObjectProperty<EntityEnum$Type>(this, \"type\");") >= 0);
+	}
+	
+	@Test
+	public void testTideTemplateJFXEntityEnumList() throws Exception {
+		MockJavaFXGroovyConfiguration config = new MockJavaFXGroovyConfiguration();
+		config.setTide(true);
+		config.addFileSetClasses(EntityEnumList.class);
+		config.setAs3TypeFactory(new DefaultJavaFXTypeFactory());
+		JavaGroovyTransformer provider = new JavaGroovyTransformer(config, new MockListener()) {
+			@Override
+			public boolean isOutdated(JavaAs3Input input, GroovyTemplate template, File outputFile, boolean hasBaseTemplate) {
+				return true;
+			}
+		};
+		Generator generator = new Generator(config);
+		generator.add(provider);
+		JavaAs3Input input = new JavaAs3Input(EntityEnumList.class, 
+				new File(EntityEnumList.class.getClassLoader().getResource(EntityEnumList.class.getName().replace('.', '/') + ".class").toURI()));
+		JavaAs3Output[] outputs = (JavaAs3Output[])generator.generate(input);
+		
+		Assert.assertEquals("Output", 2, outputs.length);
+		
+		String base = Util.readFile(outputs[0].getFile());
+		Assert.assertTrue("EntityEnumListBase contains types", base.indexOf("private ReadOnlyListWrapper<EntityEnumList$Type> types = FXPersistentCollections.readOnlyObservablePersistentList(this, \"types\");") >= 0);
 	}
 
 
@@ -344,7 +468,7 @@ public class TestGenEntity {
     public static class ArtifactFilenameFilter implements FilenameFilter {
         @Override
         public boolean accept(File dir, String name) {
-            return !name.endsWith("-sources.jar") && !name.endsWith("-javadoc.jar");
+            return name.endsWith(".jar") && (!name.endsWith("-sources.jar") && !name.endsWith("-javadoc.jar"));
         }
     }
 }

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -36,15 +36,20 @@ package org.granite.client.tide.spring;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Array;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import org.granite.client.tide.Context;
 import org.granite.client.tide.InstanceStore;
 import org.granite.client.tide.InstanceStoreFactory;
+import org.granite.client.tide.impl.InstanceFactory;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * @author William DRAI
@@ -58,7 +63,7 @@ public class SpringInstanceStoreFactory implements InstanceStoreFactory {
 	}
 
 	@Override
-	public InstanceStore createStore(Context context) {
+	public InstanceStore createStore(Context context, InstanceFactory instanceFactory) {
 		return new SpringInstanceStore(context, applicationContext);
 	}
 
@@ -72,6 +77,9 @@ public class SpringInstanceStoreFactory implements InstanceStoreFactory {
 		public SpringInstanceStore(Context context, ApplicationContext applicationContext) {
 			this.context = context;
 			this.applicationContext = applicationContext;
+		}
+		
+		public void init() {
 		}
 	    
 		@Override
@@ -90,6 +98,24 @@ public class SpringInstanceStoreFactory implements InstanceStoreFactory {
 		public void remove(String name) {
 			// Nothing, managed by Spring
 		}
+
+		@Override
+		public void remove(Object instance) {
+			// Nothing, managed by Spring
+		}
+		
+		@Override
+		public boolean exists(String name) {
+			if (isInactive())
+				return false;
+			
+			return applicationContext.containsBean(name);
+		}
+		
+		@Override
+		public void inject(Object instance, String name, Map<String, Object> properties) {
+			// Nothing, managed by Spring
+		}
 		
 		@Override
 		public void clear() {
@@ -98,12 +124,18 @@ public class SpringInstanceStoreFactory implements InstanceStoreFactory {
 
 		@Override
 		public List<String> allNames() {
+			if (isInactive())
+				return new ArrayList<String>();
+			
 			return Arrays.asList(applicationContext.getBeanDefinitionNames());
 		}
 
         @SuppressWarnings("unchecked")
         @Override
         public <T> T getNoProxy(String name, Context context) {
+			if (isInactive())
+				return null;
+			
             return (T)applicationContext.getBean(name);
         }
 
@@ -111,9 +143,15 @@ public class SpringInstanceStoreFactory implements InstanceStoreFactory {
 		@Override
 		public <T> T byName(String name, Context context) {
             try {
+				if (isInactive())
+					return null;
+				
     			return (T)applicationContext.getBean(name);
             }
             catch (NoSuchBeanDefinitionException e) {
+            }
+            catch (IllegalStateException e) {
+            	// ApplicationContext stopped, callback may have happened during app shutdown
             }
             return null;
 		}
@@ -121,9 +159,15 @@ public class SpringInstanceStoreFactory implements InstanceStoreFactory {
 		@Override
 		public <T> T byType(Class<T> type, Context context) {
             try {
+				if (isInactive())
+					return null;
+				
 			    return applicationContext.getBean(type);
             }
             catch (NoSuchBeanDefinitionException e) {
+            }
+            catch (IllegalStateException e) {
+            	// ApplicationContext stopped, callback may have happened during app shutdown
             }
             return null;
 		}
@@ -131,14 +175,39 @@ public class SpringInstanceStoreFactory implements InstanceStoreFactory {
 		@SuppressWarnings("unchecked")
 		@Override
 		public <T> T[] allByType(Class<T> type, Context context, boolean create) {
-			Map<String, T> instancesMap = applicationContext.getBeansOfType(type, true, create);
-			T[] all = (T[])Array.newInstance(type, instancesMap.size());
-			return instancesMap.values().toArray(all);
+			try {
+				if (isInactive())
+					return (T[])Array.newInstance(type, 0);
+				
+				Map<String, T> instancesMap = applicationContext.getBeansOfType(type, true, create);
+				T[] all = (T[])Array.newInstance(type, instancesMap.size());
+				return instancesMap.values().toArray(all);
+			}
+            catch (IllegalStateException e) {
+            	// ApplicationContext stopped, callback may have happened during app shutdown
+            }
+			return null;
 		}
 		
 		@Override
 		public Map<String, Object> allByAnnotatedWith(Class<? extends Annotation> annotationClass, Context context) {
-			return applicationContext.getBeansWithAnnotation(annotationClass);
+			try {
+				if (isInactive())
+					return new HashMap<String, Object>();
+				
+				return applicationContext.getBeansWithAnnotation(annotationClass);
+			}
+            catch (IllegalStateException e) {
+            	// ApplicationContext stopped, callback may have happened during app shutdown
+            }
+			return Collections.emptyMap();
+		}
+		
+		private boolean isInactive() {
+			return (
+				applicationContext instanceof ConfigurableApplicationContext &&
+				!((ConfigurableApplicationContext)applicationContext).isActive()
+			);
 		}
 	}
 }

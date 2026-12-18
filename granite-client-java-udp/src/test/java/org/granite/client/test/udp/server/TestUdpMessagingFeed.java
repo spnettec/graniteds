@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -44,6 +44,7 @@ import org.granite.client.messaging.channel.Channel;
 import org.granite.client.messaging.channel.ChannelType;
 import org.granite.client.messaging.udp.UdpChannelListener;
 import org.granite.client.messaging.udp.UdpMessagingChannel;
+import org.granite.client.test.server.ContainerTestUtil;
 import org.granite.client.test.server.TestMessagingFeed;
 import org.granite.client.test.server.feed.FeedApplication;
 import org.granite.client.test.server.feed.FeedListener;
@@ -52,7 +53,6 @@ import org.granite.logging.Logger;
 import org.granite.test.container.EmbeddedContainer;
 import org.granite.test.container.Utils;
 import org.granite.util.ContentType;
-import org.granite.util.TypeUtil;
 import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.junit.AfterClass;
@@ -90,12 +90,10 @@ public class TestUdpMessagingFeed extends TestMessagingFeed {
         // Build a feed server application
         WebArchive war = ShrinkWrap.create(WebArchive.class, "feed.war");
         war.addClasses(FeedApplication.class, FeedListener.class, Info.class);
-        war.addAsLibraries(new File("granite-server-core/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
-        war.addAsLibraries(new File("granite-server-servlet3/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
         war.addAsLibraries(new File("granite-server-udp/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
         war.addAsWebInfResource(new File("granite-client-java-udp/src/test/resources/granite-config-udp.xml"), "granite/granite-config.xml");
 
-        container = (EmbeddedContainer) TypeUtil.newInstance(CONTAINER_CLASS_NAME, new Class<?>[] { WebArchive.class }, new Object[] { war });
+        container = ContainerTestUtil.newContainer(war, false);
         container.start();
         log.info("Container started");
     }

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -63,11 +63,15 @@ import org.granite.client.messaging.RemoteService;
 import org.granite.client.messaging.ResultFaultIssuesResponseListener;
 import org.granite.client.messaging.ServerApp;
 import org.granite.client.messaging.TopicAgent;
-import org.granite.client.messaging.channel.AMFChannelFactory;
+import org.granite.client.messaging.TopicSubscriptionListener;
+import org.granite.client.messaging.channel.Channel;
 import org.granite.client.messaging.channel.ChannelBuilder;
+import org.granite.client.messaging.channel.ChannelException;
 import org.granite.client.messaging.channel.ChannelFactory;
-import org.granite.client.messaging.channel.JMFChannelFactory;
+import org.granite.client.messaging.channel.ChannelStatusListener;
+import org.granite.client.messaging.channel.ChannelStatusNotifier;
 import org.granite.client.messaging.channel.MessagingChannel;
+import org.granite.client.messaging.channel.ReauthenticateCallback;
 import org.granite.client.messaging.channel.RemotingChannel;
 import org.granite.client.messaging.channel.SessionAwareChannel;
 import org.granite.client.messaging.channel.UsernamePasswordCredentials;
@@ -77,6 +81,7 @@ import org.granite.client.messaging.events.FaultEvent;
 import org.granite.client.messaging.events.IncomingMessageEvent;
 import org.granite.client.messaging.events.IssueEvent;
 import org.granite.client.messaging.events.ResultEvent;
+import org.granite.client.messaging.messages.ResponseMessage;
 import org.granite.client.messaging.messages.responses.FaultMessage;
 import org.granite.client.messaging.messages.responses.FaultMessage.Code;
 import org.granite.client.messaging.messages.responses.ResultMessage;
@@ -91,9 +96,10 @@ import org.granite.client.tide.Identity;
 import org.granite.client.tide.impl.FaultHandler;
 import org.granite.client.tide.impl.ResultHandler;
 import org.granite.client.validation.InvalidValue;
-import org.granite.config.GraniteConfig;
+import org.granite.config.ConvertersConfig;
 import org.granite.logging.Logger;
 import org.granite.util.ContentType;
+import org.granite.util.TypeUtil;
 
 
 /**
@@ -128,6 +134,7 @@ public class ServerSession implements ContextAware {
 
     private ServerApp serverApp;
 	private ContentType contentType = ContentType.JMF_AMF;
+    private ClientAliasRegistry aliasRegistry;
 	private Class<? extends ChannelFactory> channelFactoryClass = null;
     private Transport remotingTransport = null;
     private Transport messagingTransport = null;
@@ -138,8 +145,10 @@ public class ServerSession implements ContextAware {
 	private Status status = new DefaultStatus();
 	
 	private String sessionId = null;
+	private Long defaultMaxReconnectAttempts = null;
+	private boolean logoutOnSessionExpiration = true;
 
-	private LogoutState logoutState = new LogoutState();
+	private LogoutState logoutState = new LogoutState(1500);
 		
 	private String destination = "server";
 	private Object platformContext = null;
@@ -241,7 +250,19 @@ public class ServerSession implements ContextAware {
 	public void setServerApp(ServerApp serverApp) {
         this.serverApp = serverApp;
     }
-
+	
+	public void setLogoutTimeout(long timeout) {
+		logoutState.setTimeout(timeout);
+	}
+	
+	public void setDefaultMaxReconnectAttemps(long maxReconnectAttempts) {
+		this.defaultMaxReconnectAttempts = maxReconnectAttempts;
+	}
+	
+	public void setLogoutOnSessionExpiration(boolean logout) {
+		this.logoutOnSessionExpiration = logout;
+	}
+	
     /**
      * Set the Tide context for this server session
      * (internal method, should be set by the context itself)
@@ -250,8 +271,10 @@ public class ServerSession implements ContextAware {
      */
 	public void setContext(Context context) {
 		this.context = context;
+		if (platformContext == null)
+			platformContext = context.getPlatformContext();
 	}
-
+	
     /**
      * Current Tide context
      * @return Tide context
@@ -259,7 +282,7 @@ public class ServerSession implements ContextAware {
 	public Context getContext() {
 		return this.context;
 	}
-
+	
     /**
      * Set the platform context for this server session
      * @param platformContext
@@ -267,7 +290,7 @@ public class ServerSession implements ContextAware {
 	public void setPlatformContext(Object platformContext) {
 	    this.platformContext = platformContext;
 	}
-
+	
     /**
      * Set an implementation of the Status interface to be notified of server related information
      * @param status status
@@ -324,24 +347,31 @@ public class ServerSession implements ContextAware {
 		this.packageNames.clear();
 		this.packageNames.addAll(packageNames);
 	}
-	
-	private GraniteConfig graniteConfig = null;
+
+	/**
+	 * Return the current alias registry for this session
+	 * @return alias registry
+	 */
+    public ClientAliasRegistry getAliasRegistry() {
+        return aliasRegistry;
+    }
+    
+	private ConvertersConfig convertersConfig = null;
 	
 	public Object convert(Object value, Type expectedType) {
-		if (contentType == ContentType.JMF_AMF || graniteConfig == null)
+		if (contentType == ContentType.JMF_AMF || convertersConfig == null)
 			return value;
-		return graniteConfig.getConverters().convert(value, expectedType);
+		return convertersConfig.getConverters().convert(value, expectedType);
 	}
 
     /**
      * Configure and start the server session
-     * @throws Exception
      */
-	public void start() throws Exception {
+	public void start() {
 	    if (channelFactory != null)    // Already started
 	        return;
 	    
-	    ClientAliasRegistry aliasRegistry = new ClientAliasRegistry();
+	    aliasRegistry = new ClientAliasRegistry();
 	    aliasRegistry.registerAlias(InvalidValue.class);
 
 	    if (channelFactoryClass != null) {
@@ -351,22 +381,43 @@ public class ServerSession implements ContextAware {
 	            Configuration configuration = Platform.getInstance().newConfiguration();
 	            configuration.setClientType(ClientType.JAVA);
 	            configuration.load();
-	            graniteConfig = configuration.getGraniteConfig();
-	            channelFactory = constructor.newInstance(platformContext, configuration);
+	            convertersConfig = configuration.getGraniteConfig();
+	            try {
+	            	channelFactory = constructor.newInstance(platformContext, configuration);
+		        }
+		        catch (Exception e) {
+	                throw new RuntimeException("Could not create ChannelFactory", e);
+		        }	        
 	        }
-	        catch (NoSuchMethodException e) {
-	            constructor = channelFactoryClass.getConstructor(Object.class);
-                channelFactory = constructor.newInstance(platformContext);
+	        catch (NoSuchMethodException nsme) {
+	            try {
+		            constructor = channelFactoryClass.getConstructor(Object.class);
+	            	channelFactory = constructor.newInstance(platformContext);
+		        }
+		        catch (Exception e) {
+	                throw new RuntimeException("Could not create ChannelFactory", e);
+		        }	        
 	        }	        
 	    }
-	    else if (contentType == ContentType.JMF_AMF)
-			channelFactory = new JMFChannelFactory(platformContext);
+	    else if (contentType == ContentType.JMF_AMF) {
+	        try {
+				channelFactory = (ChannelFactory)TypeUtil.newInstance("org.granite.client.messaging.channel.JMFChannelFactory", new Class<?>[] { Object.class }, new Object[] { platformContext });
+	        }
+	        catch (Exception e) {
+                throw new RuntimeException("Could not create JMFChannelFactory", e);
+	        }	        
+	    }
 		else {
 			Configuration configuration = Platform.getInstance().newConfiguration();
 			configuration.setClientType(ClientType.JAVA);
 			configuration.load();
-			graniteConfig = configuration.getGraniteConfig();
-			channelFactory = new AMFChannelFactory(platformContext, configuration);
+			convertersConfig = configuration.getGraniteConfig();
+	        try {
+	        	channelFactory = (ChannelFactory)TypeUtil.newInstance("org.granite.client.messaging.channel.AMFChannelFactory", new Class<?>[] { Object.class, Configuration.class }, new Object[] { platformContext, configuration });
+	        }
+	        catch (Exception e) {
+                throw new RuntimeException("Could not create AMFChannelFactory", e);
+	        }	        
 		}
         channelFactory.setAliasRegistry(aliasRegistry);
 		channelFactory.setScanPackageNames(packageNames);
@@ -374,36 +425,41 @@ public class ServerSession implements ContextAware {
         if (defaultChannelType != null)
             channelFactory.setDefaultChannelType(defaultChannelType);
 		
-		if (remotingTransport != null) {
+		if (remotingTransport != null)
 			channelFactory.setRemotingTransport(remotingTransport);
-            remotingTransport.setStatusHandler(statusHandler);
-        }
-		if (messagingTransport != null) {
+		
+		if (messagingTransport != null)
 			channelFactory.setMessagingTransport(messagingTransport);
-            messagingTransport.setStatusHandler(statusHandler);
-        }
-        for (Map.Entry<String, Transport> me : messagingTransports.entrySet()) {
+		
+        for (Map.Entry<String, Transport> me : messagingTransports.entrySet())
             channelFactory.setMessagingTransport(me.getKey(), me.getValue());
-            me.getValue().setStatusHandler(statusHandler);
-        }
+            
         if (defaultChannelBuilder != null)
             channelFactory.setDefaultChannelBuilder(defaultChannelBuilder);
 		
 		if (defaultTimeToLive >= 0)
 		    channelFactory.setDefaultTimeToLive(defaultTimeToLive);
 		
+		if (defaultMaxReconnectAttempts != null)
+			channelFactory.setDefaultMaxReconnectAttempts(defaultMaxReconnectAttempts);
+		
 		channelFactory.start();
+		
+		channelFactory.getRemotingTransport().setStatusHandler(statusHandler);
+		
+		for (Transport transport : channelFactory.getMessagingTransports().values())
+			transport.setStatusHandler(statusHandler);
 
         remotingChannel = channelFactory.newRemotingChannel("graniteamf", serverApp, 1);
+        setupChannel(remotingChannel);
 
 		sessionExpirationTimer = Executors.newSingleThreadScheduledExecutor();
 	}
 
     /**
      * Stop the server session and cleanup resources
-     * @throws Exception
      */
-	public void stop() throws Exception {
+	public void stop() {
 		try {
 			if (sessionExpirationFuture != null) {
 				sessionExpirationFuture.cancel(false);
@@ -419,9 +475,13 @@ public class ServerSession implements ContextAware {
 				channelFactory.stop();
 				channelFactory = null;
 			}
-	            
+	        
+			unsetupChannel(remotingChannel);
             remotingChannel = null;
+            for (Channel messagingChannel : messagingChannelsByType.values())
+            	unsetupChannel(messagingChannel);
 			messagingChannelsByType.clear();
+            aliasRegistry = null;
 		}
 	}
 
@@ -484,6 +544,79 @@ public class ServerSession implements ContextAware {
 	public void setServiceFactory(ServiceFactory serviceFactory) {
 		this.serviceFactory = serviceFactory;
 	}
+	
+	private void setupChannel(Channel channel) {
+		channel.addListener(channelStatusBinder);
+		channel.bindStatus(channelStatusBinder);
+		if (channel instanceof MessagingChannel)
+			((MessagingChannel)channel).setReauthenticateCallback(reauthenticateCallback);
+	}
+	
+	private void unsetupChannel(Channel channel) {
+		channel.removeListener(channelStatusBinder);
+		channel.unbindStatus(channelStatusBinder);
+		if (channel instanceof MessagingChannel)
+			((MessagingChannel)channel).setReauthenticateCallback(null);
+	}
+	
+	private class ChannelStatusBinder implements ChannelStatusListener, ChannelStatusNotifier {
+		
+		private List<ChannelStatusListener> listeners = new ArrayList<ChannelStatusListener>();
+
+		@Override
+		public void addListener(ChannelStatusListener listener) {
+			listeners.add(listener);
+		}
+		
+		@Override
+		public void removeListener(ChannelStatusListener listener) {
+			listeners.remove(listener);
+		}
+		
+		@Override
+		public void pingedChanged(Channel channel, boolean pinged) {
+			for (ChannelStatusListener listener : listeners)
+				listener.pingedChanged(channel, pinged);
+		}
+		
+		@Override
+		public void authenticatedChanged(Channel channel, boolean authenticated, ResponseMessage response) {
+			for (ChannelStatusListener listener : listeners)
+				listener.authenticatedChanged(channel, authenticated, response);
+			
+			if (response != null) {
+				String oldSessionId = ServerSession.this.sessionId;			
+				ServerSession.this.sessionId = (String)response.getHeader(SESSION_ID_TAG);		
+				updateSessionId(oldSessionId);
+			}
+		}
+		
+		@Override
+		public void credentialsCleared(Channel channel) {
+			for (ChannelStatusListener listener : listeners)
+				listener.credentialsCleared(channel);
+		}
+		
+		@Override
+		public void fault(Channel channel, final FaultMessage faultMessage) {
+			context.callLater(new Runnable() {
+				public void run() {
+                    new FaultHandler<Object>(ServerSession.this, null, "channel").handleFault(context, faultMessage, null);
+				}
+			});
+		}
+		
+	}
+	
+	private ChannelStatusBinder channelStatusBinder = new ChannelStatusBinder();
+	
+	private ReauthenticateCallback reauthenticateCallback = new ReauthenticateCallback() {
+		@Override
+		public void reauthenticate() throws ChannelException {
+			remotingChannel.reauthenticate();
+		}
+	};
+	
 
     /**
      * Returns remote service for the internal destination
@@ -524,6 +657,9 @@ public class ServerSession implements ContextAware {
             return messagingChannel;
 
         messagingChannel = channelFactory.newMessagingChannel(channelType, channelType + "amf", serverApp);
+        messagingChannel.setSessionId(sessionId);
+        setupChannel(messagingChannel);
+        messagingChannelsByType.put(channelType, messagingChannel);
         return messagingChannel;
     }
 
@@ -543,14 +679,15 @@ public class ServerSession implements ContextAware {
 			throw new IllegalStateException("Channel not defined in server session for type " + channelType + "");
 		
 		String key = "C:" + destination + '@' + topic;
-		TopicAgent consumer = topicAgents.get(key);
+		Consumer consumer = (Consumer)topicAgents.get(key);
 		if (consumer == null) {
-			consumer = serviceFactory.newConsumer(messagingChannel, destination, topic);
+			consumer = serviceFactory.newConsumer(messagingChannel, destination, topic);			
+			consumer.addSubscriptionListener(consumerSubscriptionListener);
 			topicAgents.put(key, consumer);
 		}
-		return consumer instanceof Consumer ? (Consumer)consumer : null;
+		return consumer;
 	}
-
+	
     /**
      * Build a consumer for the default channel type and destination
      * @param destination destination name
@@ -560,6 +697,52 @@ public class ServerSession implements ContextAware {
     public synchronized Consumer getConsumer(String destination, String topic) {
         return getConsumer(destination, topic, channelFactory.getDefaultChannelType());
     }
+    
+    /**
+     * Detach a consumer from the session
+     * @param consumer consumer
+     * @throws IllegalArgumentException when the consumer has not been created from the session
+     */
+    public synchronized void removeConsumer(Consumer consumer) {
+    	String key = "C:" + consumer.getDestination() + "@" + consumer.getTopic();
+    	if (topicAgents.get(key) != consumer)
+    		throw new IllegalArgumentException("Consumer " + key + " not managed by session");
+    	
+    	consumer.removeSubscriptionListener(consumerSubscriptionListener);
+    	topicAgents.remove(key);
+    }
+	
+	private final TopicSubscriptionListener consumerSubscriptionListener = new TopicSubscriptionListener() {				
+		@Override
+		public void onUnsubscribing(Consumer consumer) {
+			checkWaitForLogout();
+		}
+		
+		@Override
+		public void onUnsubscriptionSuccess(Consumer consumer, ResultEvent event, String subscriptionId) {
+			tryLogout();
+		}
+		
+		@Override
+		public void onUnsubscriptionFault(Consumer consumer, IssueEvent event, String subscriptionId) {
+			tryLogout();
+		}
+		
+		@Override
+		public void onSubscribing(Consumer consumer) {
+			checkWaitForLogout();
+		}
+		
+		@Override
+		public void onSubscriptionSuccess(Consumer consumer, ResultEvent event, String subscriptionId) {
+			tryLogout();
+		}
+		
+		@Override
+		public void onSubscriptionFault(Consumer consumer, IssueEvent event) {
+			tryLogout();
+		}
+	};
 
     /**
      * Build a producer for the specified channel type and destination
@@ -577,12 +760,12 @@ public class ServerSession implements ContextAware {
 			throw new IllegalStateException("Channel not defined for server session");
 		
 		String key = "P:" + destination + '@' + topic;
-		TopicAgent producer = topicAgents.get(key);
+		Producer producer = (Producer)topicAgents.get(key);
 		if (producer == null) {
 			producer = serviceFactory.newProducer(messagingChannel, destination, topic);
 			topicAgents.put(key, producer);
 		}
-		return producer instanceof Producer ? (Producer)producer : null;
+		return producer;
 	}
 
     /**
@@ -593,6 +776,19 @@ public class ServerSession implements ContextAware {
      */
     public synchronized Producer getProducer(String destination, String topic) {
         return getProducer(destination, topic, channelFactory.getDefaultChannelType());
+    }
+    
+    /**
+     * Detach a producer from the session
+     * @param producer producer
+     * @throws IllegalArgumentException when the producer has not been created from the session
+     */
+    public synchronized void removeProducer(Producer producer) {
+    	String key = "P:" + producer.getDestination() + "@" + producer.getTopic();
+    	if (topicAgents.get(key) != producer)
+    		throw new IllegalArgumentException("Producer " + key + " not managed by session");
+    	
+    	topicAgents.remove(key);
     }
 
     /**
@@ -653,13 +849,7 @@ public class ServerSession implements ContextAware {
 		else if (event instanceof IncomingMessageEvent<?>)
 			sessionId = (String)((IncomingMessageEvent<?>)event).getMessage().getHeader(SESSION_ID_TAG);
 		
-		if (sessionId == null || !sessionId.equals(oldSessionId))
-		    log.info("Received new sessionId %s", sessionId);
-		
-		if (oldSessionId != null || sessionId != null) {
-            for (MessagingChannel messagingChannel : messagingChannelsByType.values())
-			    messagingChannel.setSessionId(sessionId);
-        }
+		updateSessionId(oldSessionId);
 		
 		status.setConnected(true);
 	}
@@ -674,7 +864,7 @@ public class ServerSession implements ContextAware {
 			sessionExpirationFuture.cancel(false);
 				
         String oldSessionId = sessionId;
-
+        
 		sessionId = (String)event.getMessage().getHeader(SESSION_ID_TAG);
 		if (sessionId != null) {
 			long serverTime = (Long)event.getMessage().getHeader(SERVER_TIME_TAG);
@@ -682,16 +872,20 @@ public class ServerSession implements ContextAware {
 			rescheduleSessionExpirationTask(serverTime, sessionExpirationDelay);
 		}
 		
-        if (sessionId == null || !sessionId.equals(oldSessionId))
-            log.info("Received new sessionId %s", sessionId);
-        
-		if (oldSessionId != null || sessionId != null) {
-            for (MessagingChannel messagingChannel : messagingChannelsByType.values())
-                messagingChannel.setSessionId(sessionId);
-        }
+		updateSessionId(oldSessionId);
 		
         if (emsg != null && emsg.getCode().equals(Code.SERVER_CALL_FAILED))
         	status.setConnected(false);            
+	}
+	
+	private void updateSessionId(String oldSessionId) {
+		if ((sessionId == null && oldSessionId != null) || (sessionId != null && !sessionId.equals(oldSessionId)))
+		    log.debug("Received new sessionId %s (!= %s)", sessionId, oldSessionId);
+		
+		if (oldSessionId != null || sessionId != null) {
+            for (MessagingChannel messagingChannel : messagingChannelsByType.values())
+			    messagingChannel.setSessionId(sessionId);
+        }
 	}
 
     /**
@@ -713,13 +907,21 @@ public class ServerSession implements ContextAware {
 				busyCount++;
 			else
 				busyCount--;
-			status.setBusy(busyCount > 0);
+			
+			context.callLater(setBusy);
 			notifyIOListeners(status.isBusy());
 		}
 		
+		private final Runnable setBusy = new Runnable() {
+			@Override
+			public void run() {
+				status.setBusy(busyCount > 0);
+			}
+		};
+		
 		@Override
 		public void handleException(TransportException e) {
-			log.warn(e, "Transport failed");
+			log.debug(e, "Transport failed");
 			notifyExceptionListeners(e);
 		}
 	};
@@ -729,7 +931,7 @@ public class ServerSession implements ContextAware {
      * @return remoting transport
      */
 	public Transport getRemotingTransport() {
-		return channelFactory != null ? channelFactory.getRemotingTransport() : null;
+		return channelFactory != null ? channelFactory.getRemotingTransport() : remotingTransport;
 	}
 
     /**
@@ -737,7 +939,15 @@ public class ServerSession implements ContextAware {
      * @return messaging transport
      */
 	public Transport getMessagingTransport() {
-		return channelFactory != null ? channelFactory.getMessagingTransport() : null;
+		return channelFactory != null ? channelFactory.getMessagingTransport() : messagingTransport;
+	}
+
+    /**
+     * Current messaging transport
+     * @return messaging transport
+     */
+	public Transport getMessagingTransport(String channelType) {
+		return channelFactory != null ? channelFactory.getMessagingTransport(channelType) : messagingTransports.get(channelType);
 	}
 	
 	
@@ -782,24 +992,26 @@ public class ServerSession implements ContextAware {
      */
     public void sessionExpired() {
 		log.info("Application session expired");
-
-        if (remotingChannel.isAuthenticated())
-            remotingChannel.logout(false);
-        for (MessagingChannel messagingChannel : messagingChannelsByType.values()) {
-            if (messagingChannel.isAuthenticated())
-                messagingChannel.logout(false);
-        }
-
+		
+		logoutState.sessionExpired();
+		
+		context.getEventBus().raiseEvent(context, SESSION_EXPIRED);
+		
+		if (logoutOnSessionExpiration) {
+			remotingChannel.clearCredentials();
+			
+			context.getEventBus().raiseEvent(context, LOGOUT);		
+	
+	        remotingChannel.logout(false);
+	        for (MessagingChannel messagingChannel : messagingChannelsByType.values())
+	            messagingChannel.logout(false);
+		}
+        
 		sessionId = null;
 		if (remotingChannel instanceof SessionAwareChannel)
 		    ((SessionAwareChannel)remotingChannel).setSessionId(null);
         for (MessagingChannel messagingChannel : messagingChannelsByType.values())
             messagingChannel.setSessionId(null);
-		
-		logoutState.sessionExpired();
-		
-		context.getEventBus().raiseEvent(context, SESSION_EXPIRED);		
-		context.getEventBus().raiseEvent(context, LOGOUT);		
     }
 
 	/**
@@ -849,7 +1061,7 @@ public class ServerSession implements ContextAware {
 		    return;
 		}
 		
-		if (remotingChannel.isAuthenticated()) {
+		if (remotingChannel != null) {
 			remotingChannel.logout(new ResultFaultIssuesResponseListener() {
 				@Override
 				public void onResult(final ResultEvent event) {
@@ -857,7 +1069,7 @@ public class ServerSession implements ContextAware {
 						public void run() {
 							log.info("Application session logged out");
 
-                            new ResultHandler<Object>(ServerSession.this, null, "logout").handleResult(context, null, null, null);
+                            new ResultHandler<Object>(ServerSession.this, null, "logout").handleResult(context, null, null);
 							context.getContextManager().destroyContexts();
 							
 							logoutState.loggedOut(new TideResultEvent<Object>(context, ServerSession.this, null, event.getResult()));
@@ -871,9 +1083,9 @@ public class ServerSession implements ContextAware {
 						public void run() {
 							log.error("Could not log out %s", event.getDescription());
 
-                            new FaultHandler<Object>(ServerSession.this, null, "logout").handleFault(context, event.getMessage());
+                            new FaultHandler<Object>(ServerSession.this, null, "logout").handleFault(context, event.getMessage(), null);
 
-					        Fault fault = new Fault(event.getCode(), event.getDescription(), event.getDetails());
+					        Fault fault = new Fault(event.getCode(), event.getDescription(), event.getDetails(), event.getUnknownCode());
 					        fault.setContent(event.getMessage());
 					        fault.setCause(event.getCause());				        
 							logoutState.loggedOut(new TideFaultEvent(context, ServerSession.this, null, fault, event.getExtended()));
@@ -887,9 +1099,9 @@ public class ServerSession implements ContextAware {
 						public void run() {
 							log.error("Could not logout %s", event.getType());
 
-                            new FaultHandler<Object>(ServerSession.this, null, "logout").handleFault(context, null);
+                            new FaultHandler<Object>(ServerSession.this, null, "logout").handleFault(context, null, null);
 							
-					        Fault fault = new Fault(Code.SERVER_CALL_FAILED, event.getType().name(), "");
+					        Fault fault = new Fault(Code.SERVER_CALL_FAILED, event.getType().name(), "", null);
 							logoutState.loggedOut(new TideFaultEvent(context, ServerSession.this, null, fault, null));
 						}
 					});
@@ -898,7 +1110,7 @@ public class ServerSession implements ContextAware {
 		}
 
         for (MessagingChannel messagingChannel : messagingChannelsByType.values()) {
-		    if (messagingChannel != remotingChannel && messagingChannel.isAuthenticated())
+		    if (messagingChannel != remotingChannel)
 			    messagingChannel.logout();
         }
 	}
@@ -906,15 +1118,24 @@ public class ServerSession implements ContextAware {
 
 	private static class LogoutState extends Observable {
 		
+		private long timeout = 1500;
 		private boolean logoutInProgress = false;
 		private int waitForLogout = 0;
 		private boolean sessionExpired = false;
 		private Timer logoutTimeout = null;
 		
+		public LogoutState(long timeout) {
+			this.timeout = timeout;
+		}
+		
+		public void setTimeout(long timeout) {
+			this.timeout = timeout;
+		}
+		
 		public synchronized void logout(Observer logoutObserver, TimerTask forceLogout) {
 			logout(logoutObserver);
 			logoutTimeout = new Timer(true);
-			logoutTimeout.schedule(forceLogout, 1000L);
+			logoutTimeout.schedule(forceLogout, timeout);
 		}
 		
 		public synchronized void logout(Observer logoutObserver) {

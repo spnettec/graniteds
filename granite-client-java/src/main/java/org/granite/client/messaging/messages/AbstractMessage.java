@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -33,6 +33,8 @@ import org.granite.util.UUIDUtil;
  * @author Franck WOLFF
  */
 public abstract class AbstractMessage implements Message {
+	
+	private static final long serialVersionUID = 1L;
 	
     private String id = UUIDUtil.randomUUID();
     private String clientId = null;

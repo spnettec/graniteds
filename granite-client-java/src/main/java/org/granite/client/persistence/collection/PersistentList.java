@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -53,8 +53,8 @@ public class PersistentList<E> extends AbstractPersistentSimpleCollection<E, Lis
 	}
 	
 	@Override
-	public void doInitialize() {
-		init(new ArrayList<E>(), null, false);
+	public void doInitialize(List<E> list, boolean empty) {
+		init(empty ? new ArrayList<E>() : list, null, false);
 	}
 	
 	public boolean addAll(int index, Collection<? extends E> c) {

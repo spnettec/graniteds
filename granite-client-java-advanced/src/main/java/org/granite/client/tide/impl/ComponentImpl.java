@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -47,7 +47,7 @@ import org.granite.client.messaging.events.ResultEvent;
 import org.granite.client.tide.Context;
 import org.granite.client.tide.ContextAware;
 import org.granite.client.tide.NameAware;
-import org.granite.client.tide.PropertyHolder;
+import org.granite.client.tide.data.spi.MergeContext;
 import org.granite.client.tide.server.ArgumentPreprocessor;
 import org.granite.client.tide.server.Component;
 import org.granite.client.tide.server.ComponentListener;
@@ -55,6 +55,7 @@ import org.granite.client.tide.server.InvocationInterceptor;
 import org.granite.client.tide.server.ServerSession;
 import org.granite.client.tide.server.TideResponder;
 import org.granite.client.tide.server.TideResultEvent;
+import org.granite.client.util.PropertyHolder;
 import org.granite.logging.Logger;
 
 /**
@@ -187,13 +188,13 @@ public class ComponentImpl implements Component, ContextAware, NameAware, Invoca
         }
         
 		// Force generation of uids by merging all arguments in the current context
-        context.getEntityManager().initMerge();
+        MergeContext mergeContext = context.getEntityManager().initMerge(serverSession);
         List<Object> argsList = Arrays.asList(args);
 		for (int i = 0; i < args.length; i++) {
 			if (argsList.get(i) instanceof PropertyHolder)
 				argsList.set(i, ((PropertyHolder)args[i]).getObject());
 		}
-		argsList = (List<Object>)context.getEntityManager().mergeExternalData(argsList);
+		argsList = (List<Object>)context.getEntityManager().mergeExternal(mergeContext, argsList, null, null, null, false);
 		for (int i = 0; i < args.length; i++)
 			args[i] = argsList.get(i);
 		
@@ -210,7 +211,7 @@ public class ComponentImpl implements Component, ContextAware, NameAware, Invoca
             ArgumentPreprocessor[] apps = context.allByType(ArgumentPreprocessor.class);
             if (apps != null) {
                 for (ArgumentPreprocessor app : apps)
-                    args = app.preprocess(method, args);
+                    args = app.preprocess(serverSession, method, args);
             }
         }
         

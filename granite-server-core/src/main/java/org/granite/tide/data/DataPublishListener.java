@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -26,22 +26,40 @@ import jakarta.persistence.PostRemove;
 import jakarta.persistence.PostUpdate;
 
 import org.granite.tide.data.DataContext.EntityUpdateType;
+import org.granite.tide.data.ExcludeFromDataPublish.ExcludeMode;
 
 
 public class DataPublishListener {
     
     @PostPersist
     public void onPostPersist(Object entity) {
-    	DataContext.addUpdate(EntityUpdateType.PERSIST, entity);
+    	if (handleExclude(entity))
+    		return;
+    	DataContext.addUpdate(EntityUpdateType.PERSIST, entity, entity);
     }
     
     @PostRemove
     public void onPostRemove(Object entity) {
-    	DataContext.addUpdate(EntityUpdateType.REMOVE, entity);
+    	if (handleExclude(entity))
+    		return;
+    	DataContext.addUpdate(EntityUpdateType.REMOVE, entity, entity);
     }
     
     @PostUpdate
     public void onPostUpdate(Object entity) {
-    	DataContext.addUpdate(EntityUpdateType.UPDATE, entity);
+    	if (handleExclude(entity))
+    		return;
+    	DataContext.addUpdate(EntityUpdateType.UPDATE, entity, entity);
+    }
+    
+    public static boolean handleExclude(Object entity) {
+    	if (entity == null || DataContext.get() == null)
+    		return true;
+    	if (!entity.getClass().isAnnotationPresent(ExcludeFromDataPublish.class))
+    		return false;
+    	ExcludeFromDataPublish exclude = entity.getClass().getAnnotation(ExcludeFromDataPublish.class);
+    	if (exclude.value() == ExcludeMode.CHANGES)
+        	DataContext.addUpdate(EntityUpdateType.REFRESH, entity.getClass(), entity.getClass());
+    	return true;
     }
 }

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -31,6 +31,8 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletRequestWrapper;
 import javax.servlet.http.HttpSession;
 
+import com.sun.web.security.RealmAdapter;
+
 import org.apache.catalina.Engine;
 import org.apache.catalina.Realm;
 import org.apache.catalina.Server;
@@ -40,9 +42,11 @@ import org.apache.catalina.Session;
 import org.apache.catalina.authenticator.Constants;
 import org.apache.catalina.connector.RequestFacade;
 import org.apache.catalina.connector.Request;
+import org.apache.catalina.core.StandardContext;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.webapp.HttpGraniteContext;
+import org.granite.messaging.webapp.ServletGraniteContext;
 
 
 /**
@@ -135,62 +139,161 @@ public class GlassFishV3SecurityService extends AbstractSecurityService {
             throw new NullPointerException("Could not find GlassFish V3 container for: " + (serviceId != null ? serviceId : "(default)"));
     }
 
-    public void login(Object credentials, String charset) throws SecurityServiceException {
+
+    @Override
+    public void prelogin(HttpSession session, Object httpRequest, String servletName) {
+        if (session == null) // Cannot prelogin() without a session
+            return;
+
+        if (session.getAttribute(AuthenticationContext.class.getName()) instanceof GlassFishV3AuthenticationContext)
+            return;
+
+        HttpServletRequest request = null;
+        RealmAdapter realm = null;
+        if (httpRequest.getClass().getName().equals("com.sun.grizzly.websockets.ServerNetworkHandler$WSServletRequestImpl")) {
+            Field f = null;
+            try {
+                f = httpRequest.getClass().getDeclaredField("glassfishSupport");
+                f.setAccessible(true);
+                Object gfs = f.get(httpRequest);
+                f = gfs.getClass().getDeclaredField("context");
+                f.setAccessible(true);
+                Object ctx = f.get(gfs);
+                f = ctx.getClass().getDeclaredField("context");
+                f.setAccessible(true);
+                StandardContext sc = (StandardContext)f.get(ctx);
+                realm = (RealmAdapter)sc.getRealm();
+            }
+            catch (Exception e) {
+                throw new RuntimeException("Could not get internal glassfish v3 request", e);
+            }
+        }
+        else {
+            if (httpRequest instanceof HttpServletRequest)
+                request = (HttpServletRequest)httpRequest;
+            else if (httpRequest.getClass().getName().equals("org.glassfish.tyrus.core.RequestContext")) {   // Websocket/Tyrus
+                Field f = null;
+                try {
+                    f = httpRequest.getClass().getDeclaredField("isUserInRoleDelegate");
+                    f.setAccessible(true);
+                    Object delegate = f.get(httpRequest);
+                    f = delegate.getClass().getDeclaredField("val$httpServletRequest");
+                    f.setAccessible(true);
+                    request = (HttpServletRequest)f.get(delegate);
+                }
+                catch (Exception e) {
+                    throw new RuntimeException("Could not get internal glassfish v3 / tyrus request", e);
+                }
+            }
+            servletName = getRequest(request).getWrapper().getServletName();
+            realm = getRealm(request);
+        }
+
+        GlassFishV3AuthenticationContext authorizationContext = new GlassFishV3AuthenticationContext(servletName, realm);
+        session.setAttribute(AuthenticationContext.class.getName(), authorizationContext);
+    }
+
+
+    public Principal login(Object credentials, String charset) throws SecurityServiceException {
         String[] decoded = decodeBase64Credentials(credentials, charset);
 
-        HttpGraniteContext context = (HttpGraniteContext)GraniteContext.getCurrentInstance();
-        HttpServletRequest httpRequest = context.getRequest();
+        ServletGraniteContext graniteContext = (ServletGraniteContext)GraniteContext.getCurrentInstance();
+        Principal principal = null;
+        Request request = null;
 
-        Request request = getRequest(httpRequest);
-        Realm realm = request.getContext().getRealm();
+        if (graniteContext instanceof HttpGraniteContext) {
+            HttpGraniteContext context = (HttpGraniteContext)GraniteContext.getCurrentInstance();
+            HttpServletRequest httpRequest = context.getRequest();
+            request = getRequest(httpRequest);
+            RealmAdapter realm = (RealmAdapter)request.getContext().getRealm();
 
-        Principal principal = authenticate(realm, decoded[0], decoded[1]);
+            GlassFishV3AuthenticationContext authenticationContext = new GlassFishV3AuthenticationContext(request.getWrapper().getServletName(), realm);
+            principal = authenticationContext.authenticate(decoded[0], decoded[1]);
+            if (principal != null)
+                graniteContext.getSession().setAttribute(AuthenticationContext.class.getName(), authenticationContext);
+        }
+        else {
+            AuthenticationContext authenticationContext = (AuthenticationContext)graniteContext.getSession().getAttribute(AuthenticationContext.class.getName());
+            if (authenticationContext != null)
+                principal = authenticationContext.authenticate(decoded[0], decoded[1]);
+            else
+            	return null;
+        }
+
         if (principal == null)
             throw SecurityServiceException.newInvalidCredentialsException("Wrong username or password");
         
-        request.setAuthType(AUTH_TYPE);
-        request.setUserPrincipal(principal);
+        graniteContext.setPrincipal(principal);
 
-        Session session = request.getSessionInternal();
-        session.setAuthType(AUTH_TYPE);
-        session.setPrincipal(principal);
-        session.setNote(Constants.SESS_USERNAME_NOTE, decoded[0]);
-        session.setNote(Constants.SESS_PASSWORD_NOTE, decoded[1]);
+        if (graniteContext instanceof HttpGraniteContext) {
+            request.setAuthType(AUTH_TYPE);
+            request.setUserPrincipal(principal);
+
+            Session session = request.getSessionInternal();
+            session.setAuthType(AUTH_TYPE);
+            session.setPrincipal(principal);
+            session.setNote(Constants.SESS_USERNAME_NOTE, decoded[0]);
+            session.setNote(Constants.SESS_PASSWORD_NOTE, decoded[1]);
+        }
         
         endLogin(credentials, charset);
+
+        return principal;
     }
 
     public Object authorize(AbstractSecurityContext context) throws Exception {
 
         startAuthorization(context);
 
-        HttpGraniteContext graniteContext = (HttpGraniteContext)GraniteContext.getCurrentInstance();
-        HttpServletRequest httpRequest = graniteContext.getRequest();
-        Request request = getRequest(httpRequest);
-        Session session = request.getSessionInternal(false);
-        
+        ServletGraniteContext graniteContext = (ServletGraniteContext)GraniteContext.getCurrentInstance();
+        HttpServletRequest httpRequest = null;
+        AuthenticationContext authenticationContext = null;
         Principal principal = null;
-        if (session != null) {
-        	request.setAuthType(session.getAuthType());
-        	principal = session.getPrincipal();
-        	if (principal == null && tryRelogin())
-        		principal = session.getPrincipal();
-        }
-        request.setUserPrincipal(principal);
 
+        if (graniteContext instanceof HttpGraniteContext) {
+            httpRequest = graniteContext.getRequest();
+            Request request = getRequest(httpRequest);
+            Session session = request.getSessionInternal(false);
+        
+            if (session != null) {
+                request.setAuthType(session.getAuthType());
+                principal = session.getPrincipal();
+                if (principal == null && tryRelogin())
+                    principal = session.getPrincipal();
+            }
+            request.setUserPrincipal(principal);
+        }
+        else {
+            HttpSession session = graniteContext.getSession(false);
+            if (session != null) {
+                authenticationContext = (AuthenticationContext)session.getAttribute(AuthenticationContext.class.getName());
+                if (authenticationContext != null)
+                    principal = authenticationContext.getPrincipal();
+            }
+        }
+
+        graniteContext.setPrincipal(principal);
+        
         if (context.getDestination().isSecured()) {
             if (principal == null) {
-                if (httpRequest.getRequestedSessionId() != null) {
+                if (httpRequest != null && httpRequest.getRequestedSessionId() != null) {
                     HttpSession httpSession = httpRequest.getSession(false);
-                    if (httpSession == null || httpRequest.getRequestedSessionId().equals(httpSession.getId()))
+                    if (httpSession == null || !httpRequest.getRequestedSessionId().equals(httpSession.getId()))
                         throw SecurityServiceException.newSessionExpiredException("Session expired");
                 }
                 throw SecurityServiceException.newNotLoggedInException("User not logged in");
             }
-            
+
+            if (httpRequest == null && authenticationContext == null)
+                throw SecurityServiceException.newNotLoggedInException("No authorization context");
+
             boolean accessDenied = true;
             for (String role : context.getDestination().getRoles()) {
-                if (httpRequest.isUserInRole(role)) {
+                if (httpRequest != null && httpRequest.isUserInRole(role)) {
+                    accessDenied = false;
+                    break;
+                }
+                if (authenticationContext != null && authenticationContext.isUserInRole(role)) {
                     accessDenied = false;
                     break;
                 }
@@ -213,25 +316,31 @@ public class GlassFishV3SecurityService extends AbstractSecurityService {
     }
 
     public void logout() throws SecurityServiceException {
-        HttpGraniteContext context = (HttpGraniteContext)GraniteContext.getCurrentInstance();
+        ServletGraniteContext graniteContext = (ServletGraniteContext)GraniteContext.getCurrentInstance();
 
-        Session session = getSession(context.getRequest(), false);
-        if (session != null && session.getPrincipal() != null) {
-            session.setAuthType(null);
-            session.setPrincipal(null);
-            session.removeNote(Constants.SESS_USERNAME_NOTE);
-            session.removeNote(Constants.SESS_PASSWORD_NOTE);
-            
-            endLogout();
-            
-            session.expire();
+        if (graniteContext instanceof HttpGraniteContext) {
+            Session session = getSession(graniteContext.getRequest(), false);
+            if (session != null && session.getPrincipal() != null) {
+                session.setAuthType(null);
+                session.setPrincipal(null);
+                session.removeNote(Constants.SESS_USERNAME_NOTE);
+                session.removeNote(Constants.SESS_PASSWORD_NOTE);
+
+                endLogout();
+
+                session.expire();
+            }
         }
-    }
+        else {
+            HttpSession session = graniteContext.getSession();
+            if (session != null) {
+                session.removeAttribute(AuthenticationContext.class.getName());
 
-    protected Principal getPrincipal(HttpServletRequest httpRequest) {
-    	Request request = getRequest(httpRequest);
-        Session session = request.getSessionInternal(false);
-        return (session != null ? session.getPrincipal() : null);
+                endLogout();
+
+                session.invalidate();
+            }
+        }
     }
 
     protected Session getSession(HttpServletRequest httpRequest, boolean create) {
@@ -249,8 +358,43 @@ public class GlassFishV3SecurityService extends AbstractSecurityService {
         }
     }
 
-    protected Realm getRealm(HttpServletRequest request) {
+    protected RealmAdapter getRealm(HttpServletRequest request) {
     	Request creq = getRequest(request);
-        return creq.getContext().getRealm();
+        return (RealmAdapter)creq.getContext().getRealm();
+    }
+
+
+    public static class GlassFishV3AuthenticationContext implements AuthenticationContext {
+
+    	private static final long serialVersionUID = 1L;		
+
+        private final String securityServletName;
+        private transient final RealmAdapter realm;
+        private transient Principal principal;
+
+        public GlassFishV3AuthenticationContext(String securityServletName, RealmAdapter realm) {
+            this.securityServletName = securityServletName;
+            this.realm = realm;
+        }
+
+        public Principal authenticate(String username, String password) {
+        	if (realm == null)
+        		throw SecurityServiceException.newAuthenticationFailedException("Invalid authentication");
+        	
+            principal = GlassFishV3SecurityService.authenticate(realm, username, password);
+            return principal;
+        }
+
+        public Principal getPrincipal() {
+            return principal;
+        }
+
+        public boolean isUserInRole(String role) {
+            return realm.hasRole(securityServletName, principal, role);
+        }
+
+        public void logout() {
+            realm.logout();
+        }
     }
 }

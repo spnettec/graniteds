@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -44,6 +44,10 @@ public abstract class AbstractSecurityContext {
 
     public Destination getDestination() {
         return destination;
+    }
+    
+    public boolean isSecured() {
+    	return true;
     }
 
     public abstract Object invoke() throws Exception;

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,7 +19,6 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-
 package org.granite.generator.java;
 
 import java.util.HashSet;
@@ -46,6 +45,8 @@ public class JavaType implements ClientType {
     
     public static final JavaType PAGE_INFO = new JavaType("org.granite.tide.data.model", "PageInfo", null);
     public static final JavaType SORT_INFO = new JavaType("org.granite.tide.data.model", "SortInfo", null);
+    
+    public static final JavaType LAZY = new JavaType("org.granite.client.persistence", "Lazy", null);
     
     private final String packageName;
     private final String name;

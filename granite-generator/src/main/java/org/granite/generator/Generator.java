@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,7 +19,6 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-
 package org.granite.generator;
 
 import java.io.IOException;
@@ -39,7 +38,7 @@ public class Generator extends ArrayList<Transformer<?, ?, ?>> {
 
 	private static final long serialVersionUID = 1L;
 
-	public static final String VERSION = "3.0.0";
+	public static final String VERSION = "3.1.0";
 	
 	private Configuration config = null;
 

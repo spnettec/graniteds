@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -34,6 +34,7 @@ import org.granite.client.messaging.messages.push.TopicMessage;
 import org.granite.client.messaging.messages.requests.InvocationMessage;
 import org.granite.client.messaging.messages.requests.LoginMessage;
 import org.granite.client.messaging.messages.requests.PublishMessage;
+import org.granite.client.messaging.messages.requests.ReplyMessage;
 import org.granite.client.messaging.messages.requests.SubscribeMessage;
 import org.granite.client.messaging.messages.requests.UnsubscribeMessage;
 import org.granite.client.messaging.messages.responses.AbstractResponseMessage;
@@ -112,6 +113,20 @@ public abstract class AbstractAMFChannel extends AbstractHTTPChannel {
 				messages = new Message[]{asyncMessage};
 				break;
 			}
+            case REPLY: {
+                ReplyMessage reply = (ReplyMessage)request;
+                AsyncMessage asyncMessage = new AsyncMessage();
+                asyncMessage.setMessageId(reply.getId());
+                asyncMessage.setTimestamp(reply.getTimestamp());
+                asyncMessage.setTimeToLive(reply.getTimeToLive());
+                asyncMessage.setHeaders(reply.getHeaders());
+                asyncMessage.setDestination(reply.getDestination());
+                asyncMessage.setHeader(AsyncMessage.SUBTOPIC_HEADER, reply.getTopic());
+                asyncMessage.setCorrelationId(reply.getCorrelationId());
+                asyncMessage.setBody(reply.getBody());
+                messages = new Message[]{asyncMessage};
+                break;
+            }
 			case SUBSCRIBE: {
 				SubscribeMessage subscribe = (SubscribeMessage)request;
 				CommandMessage commandMessage = new CommandMessage();
@@ -122,6 +137,8 @@ public abstract class AbstractAMFChannel extends AbstractHTTPChannel {
 				commandMessage.setHeaders(subscribe.getHeaders());
 				commandMessage.setDestination(subscribe.getDestination());
 				commandMessage.setHeader(AsyncMessage.SUBTOPIC_HEADER, subscribe.getTopic());
+				if (subscribe.getSubscriptionId() != null)
+					commandMessage.setHeader(CommandMessage.DESTINATION_CLIENT_ID_HEADER, subscribe.getSubscriptionId());
 				if (subscribe.getSelector() != null)
 					commandMessage.setHeader(CommandMessage.SELECTOR_HEADER, subscribe.getSelector());
 				messages = new Message[]{commandMessage};
@@ -198,25 +215,27 @@ public abstract class AbstractAMFChannel extends AbstractHTTPChannel {
 			
 			Code code = Code.UNKNOWN;
 
+			boolean deauthenticate = false; 
+			
 			String flexCode = errorMessage.getFaultCode();
 			if (ErrorMessage.CODE_SERVER_CALL_FAILED.equals(flexCode))
 				code = Code.SERVER_CALL_FAILED;
 			else if (SecurityServiceException.CODE_ACCESS_DENIED.equals(flexCode))
 				code = Code.ACCESS_DENIED;
 			else if (SecurityServiceException.CODE_INVALID_CREDENTIALS.equals(flexCode)) {
-				authenticated = false;
+				deauthenticate = true;
 				code = Code.INVALID_CREDENTIALS;
 			}
 			else if (SecurityServiceException.CODE_AUTHENTICATION_FAILED.equals(flexCode)) {
-				authenticated = false;
+				deauthenticate = true;
 				code = Code.AUTHENTICATION_FAILED;
 			}
 			else if (SecurityServiceException.CODE_NOT_LOGGED_IN.equals(flexCode)) {
-				authenticated = false;
+				deauthenticate = true;
 				code = Code.NOT_LOGGED_IN;
 			}
 			else if (SecurityServiceException.CODE_SESSION_EXPIRED.equals(flexCode)) {
-				authenticated = false;
+				deauthenticate = true;
 				code = Code.SESSION_EXPIRED;
 			}
 			else if ("Validation.Failed".equals(flexCode))
@@ -240,6 +259,9 @@ public abstract class AbstractAMFChannel extends AbstractHTTPChannel {
 			
 			if (code == Code.UNKNOWN)
 				fault.setUnknownCode(flexCode);
+			
+			if (isAuthenticated() && deauthenticate)
+				setAuthenticated(false, fault);
 			
 			return fault;
 		}

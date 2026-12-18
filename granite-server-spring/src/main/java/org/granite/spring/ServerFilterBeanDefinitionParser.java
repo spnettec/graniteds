@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -59,7 +59,7 @@ public class ServerFilterBeanDefinitionParser extends AbstractSingleBeanDefiniti
 
         element.setAttribute(ID_ATTRIBUTE, SERVER_FILTER_BEAN_NAME);
         
-        mapOptionalAttributes(element, parserContext, builder, "tide", "type", "useLong", "useBigDecimal", "useBigInteger");
+        mapOptionalAttributes(element, parserContext, builder, "tide", "type", "use-long", "use-big-decimal", "use-big-integer", "enable-exception-logging");
         
         Object source = parserContext.extractSource(element);
 
@@ -155,15 +155,17 @@ public class ServerFilterBeanDefinitionParser extends AbstractSingleBeanDefiniti
 
     @SuppressWarnings({ "unchecked", "rawtypes" })
     private void registerHandlerMappings(Element parent, ParserContext parserContext, String urlPattern) {
+        if (urlPattern == null || urlPattern.trim().length() == 0)
+        	return;
+        
         BeanDefinitionBuilder handlerMappingBuilder = BeanDefinitionBuilder.genericBeanDefinition(DEFAULT_HANDLER_MAPPING_CLASS_NAME);
         
         Map mappings = new HashMap();
-        if (urlPattern != null)
             mappings.put(urlPattern, parent.getAttribute(ID_ATTRIBUTE));
-
+            
         handlerMappingBuilder.addPropertyValue("urlMap", mappings);
         registerInfrastructureComponent(parent, parserContext, handlerMappingBuilder, 
-        		parent.getAttribute(ID_ATTRIBUTE) + "_handlerMapping");
+    		parent.getAttribute(ID_ATTRIBUTE) + "_handlerMapping");
     }
 
     

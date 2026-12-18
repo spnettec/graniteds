@@ -1,6 +1,6 @@
 /*
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -37,12 +37,13 @@ package org.granite.tide {
     import flash.display.DisplayObject;
     import flash.events.Event;
     import flash.events.IEventDispatcher;
+    import flash.net.getClassByAlias;
     import flash.system.ApplicationDomain;
     import flash.utils.Dictionary;
     import flash.utils.flash_proxy;
     import flash.utils.getQualifiedClassName;
     import flash.xml.XMLNode;
-
+    
     import mx.binding.utils.BindingUtils;
     import mx.binding.utils.ChangeWatcher;
     import mx.collections.IList;
@@ -205,8 +206,8 @@ package org.granite.tide {
 		public function get meta_firstCall():Boolean {
 			return _firstCall;
 		} 
-
-        
+		
+		
         /**
          * 	@private
          */
@@ -543,7 +544,11 @@ package org.granite.tide {
             _tracking = tracking;
         }
         
-        
+
+		public function get meta_merging():Boolean {
+			return _entityManager.merging;
+		}
+       	
 		/**
          * 	@private
 		 *  @return allow uninitialize of collections
@@ -1811,7 +1816,7 @@ package org.granite.tide {
                                     { includeReadOnly: true, uris: null, includeTransient: false });
 
                             var properties:Array = classInfo.properties;
-                            var s:String = "(" + classInfo.name + ")";
+                            s = "(" + classInfo.name + ")";
 
                             if (_toStringState.cache == null) {
                                 _toStringState.refCount = 0;
@@ -1986,7 +1991,7 @@ package org.granite.tide {
 
             if (merges.length == 1)
                 meta_mergeExternalData(merges[0], null, externalData, removals, persists);
-            else
+            else if (merges.length > 1 || removals.length > 0 || persists.length > 0)
 			    meta_mergeExternalData(merges, null, externalData, removals, persists);
 		}
 		
@@ -2000,21 +2005,30 @@ package org.granite.tide {
 			var refreshes:Dictionary = new Dictionary();
 
 			for each (var update:Array in updates) {
-				var entity:Object = meta_getCachedObject(update[1], String(update[0]).toLowerCase() != "remove");
+				var updateType:String = String(update[0]).toLowerCase();
+				var entityName:String = null;
 				
-				if (entity) {
-					var updateType:String = String(update[0]).toLowerCase();
-					
-					var entityName:String = update[1] is IEntityRef ? ClassUtil.getUnqualifiedClassName(update[1].className) : ClassUtil.getUnqualifiedClassName(update[1]);
-					var eventType:String = "org.granite.tide.data." + updateType + "." + entityName;
-					raiseEvent(eventType, entity);
-					
-					if (updateType == "persist" || updateType == "remove") {
-						if (!refreshes[entityName])
-							refreshes[entityName] = [ entity ];
-						else
-							refreshes[entityName].push(entity);
-					} 
+				if (updateType == "refresh") {
+					entityName = ClassUtil.getUnqualifiedClassName(getClassByAlias(update[1]));
+					if (!refreshes[entityName])
+						refreshes[entityName] = [ entity ];
+					else
+						refreshes[entityName].push(entity);
+				}
+				else {
+					var entity:Object = meta_getCachedObject(update[1], updateType != "remove");				
+					if (entity) {
+						entityName = update[1] is IEntityRef ? ClassUtil.getUnqualifiedClassName(update[1].className) : ClassUtil.getUnqualifiedClassName(update[1]);
+						var eventType:String = "org.granite.tide.data." + updateType + "." + entityName;
+						raiseEvent(eventType, entity);
+						
+						if (updateType == "persist" || updateType == "remove") {
+							if (!refreshes[entityName])
+								refreshes[entityName] = [ entity ];
+							else
+								refreshes[entityName].push(entity);
+						} 
+					}
 				}
 			}
 			

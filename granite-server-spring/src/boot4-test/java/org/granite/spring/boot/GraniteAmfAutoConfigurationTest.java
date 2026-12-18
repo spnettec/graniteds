@@ -7,8 +7,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.Principal;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -65,7 +67,7 @@ class GraniteAmfAutoConfigurationTest {
         @Bean SecurityService policy() {
             return new AbstractSecurityService() {
                 public void configure(Map<String, String> settings) {}
-                public void login(Object credentials, String charset) {
+                public Principal login(Object credentials, String charset) {
                     throw SecurityServiceException.newInvalidCredentialsException();
                 }
                 public void logout() {}
@@ -154,6 +156,32 @@ class GraniteAmfAutoConfigurationTest {
     }
 
     @Test
+    void acceptsTideRequestsFromThePreviousCodec() throws Exception {
+        // The 3.0.2.GA-boot4-r1 writer put parameters before operation. Re-encoding
+        // call("echo") with the current writer would hide that difference.
+        byte[] request = Base64.getMimeDecoder().decode("""
+            AAMAAAABAARudWxsAAIvMf////8KAAAAAREKgVNPZmxleC5tZXNzYWdpbmcubWVzc2FnZXMuUmVt
+            b3RpbmdNZXNzYWdlF2Rlc3RpbmF0aW9uDXNvdXJjZQlib2R5FXRpbWVUb0xpdmUbY29ycmVsYXRp
+            b25JZBN0aW1lc3RhbXAPaGVhZGVycxFjbGllbnRJZBNtZXNzYWdlSWQdcmVtb3RlUGFzc3dvcmQd
+            cmVtb3RlVXNlcm5hbWUVcGFyYW1ldGVycxNvcGVyYXRpb24GDXNlcnZlcgEJCwEGF2VjaG9TZXJ2
+            aWNlAQYJZWNobwkDAQYLw6ljaG8KM1VvcmcuZ3Jhbml0ZS50aWRlLmludm9jYXRpb24uSW52b2Nh
+            dGlvbkNhbGwTbGlzdGVuZXJzD3VwZGF0ZXMPcmVzdWx0cwoHQ2ZsZXgubWVzc2FnaW5nLmlvLkFy
+            cmF5Q29sbGVjdGlvbgkBAQoJCQEBCQEBBQAAAAAAAAAAAQVCcfcfsEUAAAoLAQlEU0lkBgduaWwB
+            AQZJNWE0ZGE1MjktY2QyZi00OGI5LThhYmQtNDE0NDU4MzBkZjJmAQEBBh9pbnZva2VDb21wb25l
+            bnQ=
+            """);
+        var config = app.getBean(SpringGraniteConfig.class);
+        SimpleGraniteContext.createThreadInstance(config.getGraniteConfig(), config.getServicesConfig(), new HashMap<>());
+        try {
+            var ack = exchange(request, "5a4da529-cd2f-48b9-8abd-41445830df2f");
+            assertEquals("ok:écho", assertInstanceOf(InvocationResult.class, ack.getBody()).getResult());
+        }
+        finally {
+            GraniteContext.release();
+        }
+    }
+
+    @Test
     void deniedOperationReturnsAmfFault() throws Exception {
         var error = assertInstanceOf(ErrorMessage.class, send(call("forbidden")));
         assertTrue(error.getFaultCode().endsWith("AccessDenied"));
@@ -200,16 +228,20 @@ class GraniteAmfAutoConfigurationTest {
             request.addBody("null", "/1", new Object[]{new AMF3Object(message)}, AMF0Body.DATA_TYPE_ARRAY);
             var out = new ByteArrayOutputStream();
             new AMF0Serializer(out).serializeMessage(request);
-            var response = post(out.toByteArray(), "application/x-amf");
-            assertEquals(200, response.statusCode());
-            var packet = new AMF0Deserializer(new ByteArrayInputStream(response.body())).getAMFMessage();
-            var body = packet.getBody(0).getValue();
-            var ack = assertInstanceOf(AcknowledgeMessage.class, body instanceof AMF3Object amf ? amf.getValue() : body);
-            assertEquals(message.getMessageId(), ack.getCorrelationId());
-            return ack;
+            return exchange(out.toByteArray(), message.getMessageId());
         }
         finally {
             GraniteContext.release();
         }
+    }
+
+    private static AcknowledgeMessage exchange(byte[] request, String messageId) throws Exception {
+        var response = post(request, "application/x-amf");
+        assertEquals(200, response.statusCode());
+        var packet = new AMF0Deserializer(new ByteArrayInputStream(response.body())).getAMFMessage();
+        var body = packet.getBody(0).getValue();
+        var ack = assertInstanceOf(AcknowledgeMessage.class, body instanceof AMF3Object amf ? amf.getValue() : body);
+        assertEquals(messageId, ack.getCorrelationId());
+        return ack;
     }
 }

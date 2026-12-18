@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -118,7 +118,7 @@ public class VFS3Scanner implements Scanner {
     	
     	if (markerUrl != null) {
     		try {
-	    		VirtualFile markerFile = VFS.getChild(markerUrl);
+				VirtualFile markerFile = VFS.getChild(markerUrl);
 	    		markerItem = new VFS3FileScannedItem(this, null, markerFile, markerFile);
 	            for (ScannedItemHandler handler : handlers) {
 	            	boolean skip = handler.handleMarkerItem(markerItem);
@@ -186,7 +186,7 @@ public class VFS3Scanner implements Scanner {
     	}
 
     	try {
-	    	VirtualFile top = VFS.getChild(vfsurl);
+			VirtualFile top = VFS.getChild(vfsurl);
 	    	top = top.getChild(relative);
 	    	while (parentDepth > 0) {
 	    		if (top == null)

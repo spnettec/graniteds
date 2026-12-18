@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -63,8 +63,7 @@ public class OffsetPageRequest implements Pageable {
 	public Pageable previousOrFirst() {
 		if (offset > pageSize)
 			return new OffsetPageRequest(offset-pageSize, pageSize, sort);
-		else
-			return new OffsetPageRequest(0, pageSize, sort);
+		return new OffsetPageRequest(0, pageSize, sort);
 	}
 	
 	public Pageable next() {

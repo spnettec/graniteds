@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -40,9 +40,13 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 import org.granite.clustering.DistributedDataFactory;
+import org.granite.config.api.AliasRegistryConfig;
+import org.granite.config.api.ConfigurableFactory;
 import org.granite.config.api.Configuration;
+import org.granite.config.api.GraniteConfigException;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.AliasRegistry;
@@ -62,6 +66,7 @@ import org.granite.messaging.amf.io.util.externalizer.Externalizer;
 import org.granite.messaging.amf.io.util.externalizer.LongExternalizer;
 import org.granite.messaging.amf.io.util.externalizer.MapExternalizer;
 import org.granite.messaging.amf.process.AMF3MessageInterceptor;
+import org.granite.messaging.jmf.SharedContext;
 import org.granite.messaging.jmf.codec.ExtendedObjectCodec;
 import org.granite.messaging.reflect.Reflection;
 import org.granite.messaging.service.DefaultMethodMatcher;
@@ -81,8 +86,8 @@ import org.xml.sax.SAXException;
 /**
  * @author Franck WOLFF
  */
-public class GraniteConfig implements ScannedItemHandler {
-
+public class GraniteConfig implements ConvertersConfig, AliasRegistryConfig, AMF3Config, ExternalizersConfig, ScannedItemHandler {
+	
 	public enum JMF_EXTENSIONS_MODE {
 		PREPPEND,
 		APPEND,
@@ -162,7 +167,12 @@ public class GraniteConfig implements ScannedItemHandler {
     // JMF reflection.
     private Reflection jmfReflection = null;
     
+    // JMF
+    private SharedContext sharedContext;
+    
     // Java descriptors configuration.
+    private final ConcurrentHashMap<String, JavaClassDescriptor> javaDescriptorsCache
+    	= new ConcurrentHashMap<String, JavaClassDescriptor>();
     private final ConcurrentHashMap<String, Class<? extends JavaClassDescriptor>> javaDescriptorsByType
         = new ConcurrentHashMap<String, Class<? extends JavaClassDescriptor>>();
     private final Map<String, String> javaDescriptorsByInstanceOf = new HashMap<String, String>();
@@ -529,8 +539,12 @@ public class GraniteConfig implements ScannedItemHandler {
     	return as3DescriptorsByInstanceOf;
     }
     
-    
-    public Class<? extends JavaClassDescriptor> getJavaDescriptor(String type) {
+
+	public ConcurrentMap<String, JavaClassDescriptor> getJavaDescriptorsCache() {
+		return javaDescriptorsCache;
+	}
+
+	public Class<? extends JavaClassDescriptor> getJavaDescriptor(String type) {
         return getElementByType(type, JC_DESCRIPTOR_FACTORY, javaDescriptorsByType, javaDescriptorsByInstanceOf, null, null);
     }
 
@@ -876,7 +890,7 @@ public class GraniteConfig implements ScannedItemHandler {
     private void loadCustomJMFReflection(XMap element, boolean custom) {
     	String jmfReflection = element.get("jmf-reflection/@type");
     	if (jmfReflection == null)
-    		this.jmfReflection = new Reflection(null);
+    		this.jmfReflection = new Reflection(Thread.currentThread().getContextClassLoader());
     	else {
 	    	try {
 	    		this.jmfReflection = (Reflection)TypeUtil.newInstance(jmfReflection);
@@ -933,6 +947,14 @@ public class GraniteConfig implements ScannedItemHandler {
     
     public AliasRegistry getAliasRegistry() {
     	return aliasRegistry;
+    }
+    
+    public void setSharedContext(SharedContext sharedContext) {
+    	this.sharedContext = sharedContext;
+    }
+    
+    public SharedContext getSharedContext() {
+    	return sharedContext;
     }
     
     /**
@@ -1025,9 +1047,10 @@ public class GraniteConfig implements ScannedItemHandler {
     ///////////////////////////////////////////////////////////////////////////
     // Other helpers.
 
-	private <T> T getElementByType(
+	@SuppressWarnings("unchecked")
+	private <T, C extends Config> T getElementByType(
         String type,
-        ConfigurableFactory<T> factory,
+        ConfigurableFactory<T, C> factory,
         ConcurrentHashMap<String, T> elementsByType,
         Map<String, String> elementsByInstanceOf,
         Map<String, String> elementsByAnnotatedWith,
@@ -1055,7 +1078,7 @@ public class GraniteConfig implements ScannedItemHandler {
                 try {
                     Class<Annotation> annotationClass = TypeUtil.forName(annotation, Annotation.class);
                     if (typeClass.isAnnotationPresent(annotationClass)) {
-                        element = factory.getInstance(entry.getValue(), this);
+                        element = factory.getInstance(entry.getValue(), (C)this);
                         break;
                     }
                 } catch (Exception e) {
@@ -1070,7 +1093,7 @@ public class GraniteConfig implements ScannedItemHandler {
 	            try {
 	                Class<?> instanceOfClass = TypeUtil.forName(instanceOf);
 	                if (instanceOfClass.isAssignableFrom(typeClass)) {
-	                    element = factory.getInstance(entry.getValue(), this);
+	                    element = factory.getInstance(entry.getValue(), (C)this);
 	                    break;
 	                }
 	            } catch (Exception e) {
@@ -1080,7 +1103,7 @@ public class GraniteConfig implements ScannedItemHandler {
         }
 
         if (NULL == element)
-            element = factory.getInstanceForBean(scannedConfigurables, typeClass, this);
+            element = factory.getInstanceForBean(scannedConfigurables, typeClass, (C)this);
 
         T previous = elementsByType.putIfAbsent(type, element);
         if (previous != null)

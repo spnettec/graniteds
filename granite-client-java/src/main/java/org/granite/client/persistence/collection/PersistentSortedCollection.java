@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -29,7 +29,7 @@ import java.util.Comparator;
  *
  * @author Franck WOLFF
  */
-public interface PersistentSortedCollection<E> extends PersistentCollection {
+public interface PersistentSortedCollection<C, E> extends PersistentCollection<C> {
 
     /**
      * Comparator for the sorting

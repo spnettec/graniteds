@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -32,10 +32,10 @@ import org.granite.context.SimpleGraniteContext;
 import org.granite.gravity.DefaultGravityFactory;
 import org.granite.gravity.Gravity;
 import org.granite.gravity.GravityConfig;
+import org.granite.gravity.GravityInternal;
 import org.granite.gravity.GravityManager;
 import org.granite.gravity.adapters.JMSServiceAdapter;
 import org.granite.messaging.jmf.DefaultSharedContext;
-import org.granite.messaging.jmf.SharedContext;
 import org.granite.spring.SpringGraniteConfig;
 import org.junit.After;
 import org.junit.Assert;
@@ -62,8 +62,8 @@ public class TestTideMessaging extends AbstractJUnit4SpringContextTests {
 	@Before
 	public void setup() throws Exception {
         GravityConfig gravityConfig = new GravityConfig(springConfig.getGraniteConfig());
-        SharedContext sharedContext = new DefaultSharedContext();
-		Gravity gravity = new DefaultGravityFactory().newGravity(gravityConfig, springConfig.getServicesConfig(), springConfig.getGraniteConfig(), sharedContext);
+        springConfig.getGraniteConfig().setSharedContext(new DefaultSharedContext());
+		Gravity gravity = new DefaultGravityFactory().newGravity(gravityConfig, springConfig.getServicesConfig(), springConfig.getGraniteConfig());
         gravity.start();
         servletContext.setAttribute(Gravity.class.getName(), gravity);
         SimpleGraniteContext.createThreadInstance(springConfig.getGraniteConfig(), springConfig.getServicesConfig(), new HashMap<String, Object>());
@@ -71,7 +71,7 @@ public class TestTideMessaging extends AbstractJUnit4SpringContextTests {
 	
 	@Test
     public void testConfigGDS1043() throws Exception {
-		Gravity gravity = GravityManager.getGravity(servletContext);
+        GravityInternal gravity = (GravityInternal)GravityManager.getGravity(servletContext);
 		
 		JMSServiceAdapter adapter = (JMSServiceAdapter)gravity.getServiceAdapter(AsyncMessage.class.getName(), "testTopic");
 		

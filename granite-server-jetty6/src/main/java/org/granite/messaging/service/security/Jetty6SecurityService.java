@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -51,7 +51,7 @@ public class Jetty6SecurityService extends AbstractSecurityService {
     }
 
 
-    public void login(Object credentials, String charset) throws SecurityServiceException {
+    public Principal login(Object credentials, String charset) throws SecurityServiceException {
         String[] decoded = decodeBase64Credentials(credentials, charset);
 
         HttpGraniteContext graniteContext = (HttpGraniteContext)GraniteContext.getCurrentInstance();
@@ -72,6 +72,8 @@ public class Jetty6SecurityService extends AbstractSecurityService {
         request.getSession().setAttribute(JETTY6_AUTH, principal);
         
         endLogin(credentials, charset);
+
+        return principal;
     }
 
 
@@ -98,7 +100,7 @@ public class Jetty6SecurityService extends AbstractSecurityService {
         if (principal == null) {
             if (httpRequest.getRequestedSessionId() != null) {
                 HttpSession httpSession = httpRequest.getSession(false);
-                if (httpSession == null || httpRequest.getRequestedSessionId().equals(httpSession.getId()))
+                if (httpSession == null || !httpRequest.getRequestedSessionId().equals(httpSession.getId()))
                     throw SecurityServiceException.newSessionExpiredException("Session expired");
             }
             throw SecurityServiceException.newNotLoggedInException("User not logged in");
@@ -146,5 +148,11 @@ public class Jetty6SecurityService extends AbstractSecurityService {
         realm.disassociate(httpRequest.getUserPrincipal());
         
         endLogout();
+    }
+
+
+    @Override
+    public boolean acceptsContext() {
+        return GraniteContext.getCurrentInstance() instanceof HttpGraniteContext;
     }
 }

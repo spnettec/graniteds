@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -49,7 +49,9 @@ public interface Identity {
 	
     public Future<String> checkLoggedIn(final TideResponder<String> tideResponder);
     
-    public void login(final String username, String password, final TideResponder<String> tideResponder);
+    public Future<String> login(final String username, String password, final TideResponder<String> tideResponder);
+    
+    public void logout();    
     
     public void logout(final TideResponder<Void> tideResponder);    
 }

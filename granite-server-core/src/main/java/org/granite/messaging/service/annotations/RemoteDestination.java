@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -56,9 +56,9 @@ public @interface RemoteDestination {
     public Class<? extends RemotingDestinationSecurizer> securizer() default RemotingDestinationSecurizer.class;
     
     /**
-     * Used for pojo services only.
+     * Used for simple services only.
      * 
-     * @return the scope for pojo service (default is "session").
+     * @return the scope for simple service (default is "session").
      */
     public String scope() default "session";
 }

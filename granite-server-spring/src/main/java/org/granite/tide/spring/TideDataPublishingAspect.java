@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,14 +21,13 @@
  */
 package org.granite.tide.spring;
 
-import java.util.concurrent.Callable;
-
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.granite.gravity.Gravity;
 import org.granite.tide.data.DataEnabled;
 import org.granite.tide.data.DataUpdatePostprocessor;
+import org.granite.util.ThrowableCallable;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
@@ -78,22 +77,13 @@ public class TideDataPublishingAspect implements Ordered, InitializingBean {
 
 	@Around("@within(dataEnabled)")
     public Object invoke(final ProceedingJoinPoint pjp, DataEnabled dataEnabled) throws Throwable {
-    	if (dataEnabled == null || !dataEnabled.useInterceptor())
+    	if (dataEnabled == null || dataEnabled.topic().equals("") || !dataEnabled.useInterceptor())
     		return pjp.proceed();
 
-        return tideDataPublishingWrapper.execute(dataEnabled, new Callable<Object>() {
+        return tideDataPublishingWrapper.execute(dataEnabled, new ThrowableCallable<Object>() {
             @Override
-            public Object call() throws Exception {
-                try {
-                    return pjp.proceed();
-                }
-                catch (Exception e) {
-                    throw e;
-                }
-                catch (Throwable t) {
-                    // Not sure what to do in case of a throwable
-                    throw new RuntimeException("Data publishing error", t);
-                }
+            public Object call() throws Throwable {
+                return pjp.proceed();
             }
         });
     }

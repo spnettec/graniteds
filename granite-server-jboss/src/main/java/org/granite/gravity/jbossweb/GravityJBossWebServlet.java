@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,20 +21,21 @@
  */
 package org.granite.gravity.jbossweb;
 
-import java.io.IOException;
-import java.io.InputStream;
+import flex.messaging.messages.Message;
+
+import org.granite.gravity.AsyncHttpContext;
+import org.granite.gravity.GravityInternal;
+import org.granite.gravity.GravityManager;
+import org.granite.logging.Logger;
+import org.granite.util.ContentType;
+import org.jboss.servlet.http.HttpEvent;
 
 import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
-import org.granite.gravity.AsyncHttpContext;
-import org.granite.gravity.Gravity;
-import org.granite.gravity.GravityManager;
-import org.granite.logging.Logger;
-import org.jboss.servlet.http.HttpEvent;
-
-import flex.messaging.messages.Message;
+import java.io.IOException;
+import java.io.InputStream;
 
 /**
  * @author Franck WOLFF
@@ -56,10 +57,8 @@ public class GravityJBossWebServlet extends AbstractHttpEventServlet {
 
     	HttpServletRequest request = event.getHttpServletRequest();
         HttpServletResponse response = event.getHttpServletResponse();
-
-        rejectJMFContentType(request);
-
-        Gravity gravity = GravityManager.getGravity(getServletContext());
+        
+        GravityInternal gravity = (GravityInternal)GravityManager.getGravity(getServletContext());
         JBossWebChannelFactory channelFactory = new JBossWebChannelFactory(gravity);
 
         try {
@@ -109,7 +108,7 @@ public class GravityJBossWebServlet extends AbstractHttpEventServlet {
 
             log.debug("<< [AMF3 RESPONSES] %s", (Object)amf3Responses);
 
-            serialize(gravity, response, amf3Responses);
+            serialize(gravity, response, amf3Responses, ContentType.forMimeType(request.getContentType()));
         }
         catch (IOException e) {
             log.error(e, "Gravity message error");
@@ -146,7 +145,7 @@ public class GravityJBossWebServlet extends AbstractHttpEventServlet {
     		HttpServletRequest request = event.getHttpServletRequest();
         	Message connect = getConnectMessage(request);
         	if (connect != null) { // This should be a timeout.
-        		Gravity gravity = GravityManager.getGravity(getServletContext());
+        		GravityInternal gravity = (GravityInternal)GravityManager.getGravity(getServletContext());
 		        String channelId = (String)connect.getClientId();
 				JBossWebChannelFactory channelFactory = new JBossWebChannelFactory(gravity);
 	            JBossWebChannel channel = gravity.getChannel(channelFactory, channelId);

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -58,4 +58,13 @@ public class TopicMessageEvent implements IncomingMessageEvent<TopicMessage> {
 	public String getTopic() {
 		return consumer.getTopic();
 	}
+
+    public void reply(Object reply) {
+        consumer.reply(message, reply);
+    }
+    
+    @Override
+    public String toString() {
+    	return message.toString();
+    }
 }

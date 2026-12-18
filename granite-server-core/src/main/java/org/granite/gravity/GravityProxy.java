@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,18 +21,21 @@
  */
 package org.granite.gravity;
 
-import jakarta.servlet.ServletContext;
+import java.security.Principal;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
 
-import flex.messaging.messages.ErrorMessage;
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletContextAttributeEvent;
+import jakarta.servlet.ServletContextAttributeListener;
+
 import org.granite.config.GraniteConfig;
 import org.granite.config.flex.ServicesConfig;
-import org.granite.context.GraniteContext;
-import org.granite.gravity.adapters.ServiceAdapter;
-import org.granite.gravity.udp.UdpReceiverFactory;
 
 import flex.messaging.messages.AsyncMessage;
+import flex.messaging.messages.ErrorMessage;
 import flex.messaging.messages.Message;
-import org.granite.messaging.jmf.SharedContext;
 
 /**
  * @author William DRAI
@@ -40,129 +43,188 @@ import org.granite.messaging.jmf.SharedContext;
 public class GravityProxy implements Gravity {
 
 	private ServletContext servletContext;
+	
+	private Set<Listener> listeners = new CopyOnWriteArraySet<Listener>();
 
     public GravityProxy() {
     }
 
 	public GravityProxy(ServletContext servletContext) {
 		this.servletContext = servletContext;
+		
+		try {
+			servletContext.addListener(gravityListener);
+		}
+		catch (Throwable t) {
+			// Not Servlet 3.0 compatible
+		}
 	}
 	
 	protected Gravity getGravity() {
 		return GravityManager.getGravity(servletContext);
 	}
-
+	
     ///////////////////////////////////////////////////////////////////////////
     // Granite/Services configs access.
 
 	public GravityConfig getGravityConfig() {
+        if (!isStarted())
+        	return null;
+        
     	return getGravity().getGravityConfig();
     }
     public ServicesConfig getServicesConfig() {
+        if (!isStarted())
+        	return null;
+        
     	return getGravity().getServicesConfig();
     }
     public GraniteConfig getGraniteConfig() {
+        if (!isStarted())
+        	return null;
+        
     	return getGravity().getGraniteConfig();
-    }
-    public SharedContext getSharedContext() {
-        return getGravity().getSharedContext();
     }
 
     ///////////////////////////////////////////////////////////////////////////
     // Properties.
 
 	public boolean isStarted() {
+		if (getGravity() == null)
+			return false;
+		
 		return getGravity().isStarted();
 	}
+
+    @Override
+    public void start() throws Exception {
+        getGravity().start();
+    }
+
+    @Override
+    public void reconfigure(GravityConfig gravityConfig, GraniteConfig graniteConfig) {
+        if (!isStarted())
+        	return;
+        
+        getGravity().reconfigure(gravityConfig, graniteConfig);
+    }
+
+    @Override
+    public void stop() throws Exception {
+        if (!isStarted())
+        	return;
+    	
+        getGravity().stop();
+    }
+
+    @Override
+    public void stop(boolean now) throws Exception {
+        if (!isStarted())
+        	return;
+    	
+        getGravity().stop(now);
+    }
 
     ///////////////////////////////////////////////////////////////////////////
     // Operations.
 
-    public GraniteContext initThread(String sessionId, String clientType) {
-    	return getGravity().initThread(sessionId, clientType);
+    @Override
+    public List<Channel> getConnectedChannels() {
+        return getGravity().getConnectedChannels();
     }
-    public void releaseThread() {
-    	getGravity().releaseThread();
+    @Override
+    public Set<Principal> getConnectedUsers() {
+        return getGravity().getConnectedUsers();
     }
-	
-	public ServiceAdapter getServiceAdapter(String messageType, String destinationId) {
-		return getGravity().getServiceAdapter(messageType, destinationId);
-	}
-
-	public boolean hasUdpReceiverFactory() {
-		return getGravity().hasUdpReceiverFactory();
-	}
-    public UdpReceiverFactory getUdpReceiverFactory() {
-		return getGravity().getUdpReceiverFactory();
-	}
-	
-    public void start() throws Exception {
-    	getGravity().start();
+    @Override
+    public List<Channel> getConnectedChannelsByDestination(String destination) {
+        return getGravity().getConnectedChannelsByDestination(destination);
     }
-    public void reconfigure(GravityConfig gravityConfig, GraniteConfig graniteConfig) {
-    	getGravity().reconfigure(gravityConfig, graniteConfig);
+    @Override
+    public Set<Principal> getConnectedUsersByDestination(String destination) {
+        return getGravity().getConnectedUsersByDestination(destination);
     }
-    public void stop() throws Exception {
-    	getGravity().stop();
-    }
-    public void stop(boolean now) throws Exception {
-    	getGravity().stop(now);
+    @Override
+    public List<Channel> findConnectedChannelsByUser(String name) {
+        return getGravity().findConnectedChannelsByUser(name);
     }
 
-    public <C extends Channel> C getChannel(ChannelFactory<C> channelFactory, String channelId) {
-        Gravity gravity = getGravity();
-        if (gravity == null)
-            return null;
-    	return gravity.getChannel(channelFactory, channelId);
+    @Override
+    public Channel findChannelByClientId(String clientId) {
+        return getGravity().findChannelByClientId(clientId);
     }
-    public Channel removeChannel(String channelId, boolean timeout) {
-        Gravity gravity = getGravity();
-        if (gravity == null)
-            return null;
-    	return gravity.removeChannel(channelId, timeout);
-    }
-    public boolean access(String channelId) {
-        Gravity gravity = getGravity();
-        if (gravity == null)
-            return false;
-    	return gravity.access(channelId);
-    }
-    public void execute(AsyncChannelRunner runnable) {
-        Gravity gravity = getGravity();
-        if (gravity == null)
-            return;
-    	gravity.execute(runnable);
-    }
-    public boolean cancel(AsyncChannelRunner runnable) {
-        Gravity gravity = getGravity();
-        if (gravity == null)
-            return false;
-    	return gravity.cancel(runnable);
+    @Override
+    public Channel findCurrentChannel(String destination) {
+        return getGravity().findCurrentChannel(destination);
     }
 
-    public Message handleMessage(ChannelFactory<?> channelFactory, Message message) {
-        // Should probably throw an exception, not intended to be used through the proxy
-        Gravity gravity = getGravity();
-        if (gravity == null)
-            return new ErrorMessage(message, new IllegalStateException("Gravity not initialized"));
-    	return gravity.handleMessage(channelFactory, message);
+    @Override
+    public Message handleMessage(Message message) {
+        return getGravity().handleMessage(message);
     }
-    public Message handleMessage(ChannelFactory<?> channelFactory, Message message, boolean skipInterceptor) {
-        // Should probably throw an exception, not intended to be used through the proxy
-        Gravity gravity = getGravity();
-        if (gravity == null)
-            return new ErrorMessage(message, new IllegalStateException("Gravity not initialized"));
-        return gravity.handleMessage(channelFactory, message, skipInterceptor);
+
+    @Override
+    public Message handleMessage(Message message, boolean skipInterceptor) {
+        return getGravity().handleMessage(message, skipInterceptor);
     }
+
     public Message publishMessage(AsyncMessage message) {
     	return publishMessage(null, message);
     }
     public Message publishMessage(Channel fromChannel, AsyncMessage message) {
         // Should probably throw an exception, not intended to be used through the proxy
-        Gravity gravity = getGravity();
-        if (gravity == null)
+        if (!isStarted())
             return new ErrorMessage(message, new IllegalStateException("Gravity not initialized"));
 
     	return getGravity().publishMessage(fromChannel, message);
     }
+
+    @Override
+    public Message sendRequest(Channel fromChannel, AsyncMessage message) {
+        if (!isStarted())
+            return new ErrorMessage(message, new IllegalStateException("Gravity not initialized"));
+
+        return getGravity().sendRequest(fromChannel, message);
+    }
+
+	@Override
+	public void registerListener(Listener listener) {
+		if (getGravity() == null) {
+			listeners.add(listener);
+			return;
+		}
+		
+        getGravity().registerListener(listener);
+	}
+
+	@Override
+	public void unregisterListener(Listener listener) {
+		if (getGravity() == null) {
+			listeners.remove(listener);
+			return;
+		}
+		
+        getGravity().unregisterListener(listener);
+	}
+	
+	private ServletContextAttributeListener gravityListener = new ServletContextAttributeListener() {
+		
+		@Override
+		public void attributeReplaced(ServletContextAttributeEvent event) {
+		}
+		
+		@Override
+		public void attributeRemoved(ServletContextAttributeEvent event) {
+		}
+		
+		@Override
+		public void attributeAdded(ServletContextAttributeEvent event) {
+			if (event.getName().equals(GravityManager.GRAVITY_KEY)) {
+				Gravity gravity = (Gravity)event.getValue();
+				for (Listener listener : listeners)
+					gravity.registerListener(listener);
+				listeners.clear();
+			}
+		}
+	};
 }

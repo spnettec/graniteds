@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -31,6 +31,8 @@ import org.granite.client.messaging.messages.RequestMessage;
  */
 public abstract class AbstractRequestMessage extends AbstractMessage implements RequestMessage {
 
+	private static final long serialVersionUID = 1L;
+	
 	public AbstractRequestMessage() {
 	}
 

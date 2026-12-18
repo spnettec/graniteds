@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -125,7 +125,7 @@ public class IssueHandler<T> implements Runnable {
         handleIssue(context, emsg);
         
         boolean handled = false;
-        Fault fault = new Fault(emsg.getCode(), emsg.getDescription(), emsg.getDetails());
+        Fault fault = new Fault(emsg.getCode(), emsg.getDescription(), emsg.getDetails(), emsg.getUnknownCode());
         fault.setContent(event.getMessage());
         fault.setCause(event.getCause());
         

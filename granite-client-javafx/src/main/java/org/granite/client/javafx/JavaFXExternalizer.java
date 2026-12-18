@@ -1,36 +1,23 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
- *                               ***
+ *   Granite Data Services is free software; you can redistribute it and/or
+ *   modify it under the terms of the GNU Lesser General Public
+ *   License as published by the Free Software Foundation; either
+ *   version 2.1 of the License, or (at your option) any later version.
  *
- *   Community License: GPL 3.0
+ *   Granite Data Services is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+ *   General Public License for more details.
  *
- *   This file is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published
- *   by the Free Software Foundation, either version 3 of the License,
- *   or (at your option) any later version.
- *
- *   This file is distributed in the hope that it will be useful, but
- *   WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with this program. If not, see <http://www.gnu.org/licenses/>.
- *
- *                               ***
- *
- *   Available Commercial License: GraniteDS SLA 1.0
- *
- *   This is the appropriate option if you are creating proprietary
- *   applications and you are not prepared to distribute and share the
- *   source code of your application under the GPL v3 license.
- *
- *   Please visit http://www.granitedataservices.com/license for more
- *   details.
+ *   You should have received a copy of the GNU Lesser General Public
+ *   License along with this library; if not, write to the Free Software
+ *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
+ *   USA, or see <http://www.gnu.org/licenses/>.
  */
 package org.granite.client.javafx;
 
@@ -52,8 +39,9 @@ import java.util.Set;
 import javafx.beans.value.ObservableValue;
 
 import org.granite.client.persistence.Id;
-import org.granite.client.tide.PropertyHolder;
 import org.granite.client.util.BeanUtil;
+import org.granite.client.util.PropertyHolder;
+import org.granite.config.ConvertersConfig;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.amf.io.convert.Converters;
@@ -78,7 +66,7 @@ public class JavaFXExternalizer extends DefaultExternalizer {
 
         if (fields == null) {
             PropertyDescriptor[] propertyDescriptors = BeanUtil.getProperties(clazz);
-            Converters converters = GraniteContext.getCurrentInstance().getGraniteConfig().getConverters();
+            Converters converters = ((ConvertersConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getConverters();
 
             fields = new ArrayList<Property>();
 
@@ -202,7 +190,7 @@ public class JavaFXExternalizer extends DefaultExternalizer {
             log.debug("Reading entity %s with fields %s", o.getClass().getName(), fields);
             for (Property field : fields) {
                 Object value = in.readObject();
-                field.setProperty(o, value, true);
+                field.setValue(o, value, true);
             }
         }
     	else {
@@ -212,7 +200,7 @@ public class JavaFXExternalizer extends DefaultExternalizer {
             	if (!field.isAnnotationPresent(Id.class))
             		continue;
                 Object value = in.readObject();
-                field.setProperty(o, value, true);
+                field.setValue(o, value, true);
             }    		
     	}
     }
@@ -254,7 +242,7 @@ public class JavaFXExternalizer extends DefaultExternalizer {
 	        	for (Property field : findOrderedFields(o.getClass(), false)) {
 	        		if (field.isAnnotationPresent(Id.class)) {
 		            	// Write entity id.
-		                out.writeObject(field.getProperty(o));
+		                out.writeObject(field.getValue(o));
 		                break;
 	        		}
 	        	}
@@ -271,7 +259,7 @@ public class JavaFXExternalizer extends DefaultExternalizer {
         List<Property> fields = findOrderedFields(o.getClass(), false);
         log.debug("Writing entity %s with fields %s", o.getClass().getName(), fields);
         for (Property field : fields) {
-            Object value = field.getProperty(o);
+            Object value = field.getValue(o);
             
             if (value != null && value instanceof PropertyHolder)
             	value = ((PropertyHolder)value).getObject();

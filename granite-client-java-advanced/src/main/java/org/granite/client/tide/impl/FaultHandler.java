@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -99,12 +99,23 @@ public class FaultHandler<T> implements Runnable {
 		this.componentListener = componentListener;
 	}
 
+	public FaultHandler(ServerSession serverSession, Event event) {
+		this.serverSession = serverSession;
+		this.sourceContext = null;
+		this.componentName = null;
+		this.operation = null;
+		this.event = event;
+		this.info = null;
+		this.tideResponder = null;
+		this.componentListener = null;
+	}
+
 	public void run() {
 		if (executed)
 			return;
 		executed = true;
 		
-        log.error("fault %s", event.toString());
+        log.debug("fault %s", event.toString());
        
         // TODO: conversation contexts
 //        var sessionId:String = faultEvent.message.headers[Tide.SESSION_ID_TAG];
@@ -140,32 +151,52 @@ public class FaultHandler<T> implements Runnable {
 	        }
 	        while (m != null);
 	        
-	        serverSession.onFaultEvent((FaultEvent) event, emsg);
+	        serverSession.onFaultEvent((FaultEvent)event, emsg);
         }
         else
-	        serverSession.onIssueEvent((IssueEvent) event);
+	        serverSession.onIssueEvent((IssueEvent)event);
         
-        handleFault(context, emsg);
+        boolean handled = handleFault(context, emsg, extendedData);
+        
+        if (!handled && !serverSession.isLogoutInProgress())
+        	context.getEventBus().raiseEvent(context, ServerSession.CONTEXT_FAULT, event instanceof FaultEvent ? ((FaultEvent)event).getMessage() : null);
+        
+        serverSession.tryLogout();
+    }
+
+
+    public boolean handleFault(Context context, FaultMessage emsg, Map<String, Object> extendedData) {
         
         boolean handled = false;
+        
         Fault fault = null;
         if (event instanceof FaultEvent) {
-        	fault = new Fault(emsg.getCode(), emsg.getDescription(), emsg.getDetails());
+        	fault = new Fault(emsg.getCode(), emsg.getDescription(), emsg.getDetails(), emsg.getUnknownCode());
 	        fault.setContent(((FaultEvent)event).getMessage());
 	        fault.setCause(((FaultEvent)event).getCause());
         }
-        else if (event.getType() == Type.FAILURE) {
-        	fault = new Fault(Code.CLIENT_CALL_FAILED, null, ((FailureEvent)event).getCause() != null ? ((FailureEvent)event).getCause().getMessage() : null);
+        else if (event != null && event.getType() == Type.FAILURE) {
+        	fault = new Fault(Code.CLIENT_CALL_FAILED, null, ((FailureEvent)event).getCause() != null ? ((FailureEvent)event).getCause().getMessage() : null, null);
         	fault.setCause(((FailureEvent)event).getCause());
         	emsg = new FaultMessage(null, null, Code.CLIENT_CALL_FAILED, null, null, null, null);
         }
-        else if (event.getType() == Type.TIMEOUT) {
-        	fault = new Fault(Code.CLIENT_CALL_TIMED_OUT, null, String.valueOf(((TimeoutEvent)event).getTime()));
+        else if (event != null && event.getType() == Type.TIMEOUT) {
+        	fault = new Fault(Code.CLIENT_CALL_TIMED_OUT, null, String.valueOf(((TimeoutEvent)event).getTime()), null);
         	emsg = new FaultMessage(null, null, Code.CLIENT_CALL_TIMED_OUT, null, null, null, null);
         }
-        else if (event.getType() == Type.CANCELLED) {
-        	fault = new Fault(Code.CLIENT_CALL_CANCELLED, null, null);
+        else if (event != null && event.getType() == Type.CANCELLED) {
+        	fault = new Fault(Code.CLIENT_CALL_CANCELLED, null, null, null);
         	emsg = new FaultMessage(null, null, Code.CLIENT_CALL_CANCELLED, null, null, null, null);
+        }
+        else if (event == null && emsg != null) {
+        	fault = new Fault(emsg.getCode(), emsg.getDescription(), emsg.getDetails(), emsg.getUnknownCode());
+        }
+        else {
+        	if (emsg != null)
+        		fault = new Fault(Code.UNKNOWN, emsg.getDescription(), emsg.getDetails(), emsg.getUnknownCode());
+        	else
+        		fault = new Fault(Code.UNKNOWN, null, null, null);
+        	emsg = new FaultMessage(null, null, Code.UNKNOWN, null, null, null, null);
         }
         
         TideFaultEvent faultEvent = new TideFaultEvent(context, serverSession, componentListener, fault, extendedData);
@@ -187,24 +218,17 @@ public class FaultHandler<T> implements Runnable {
                     }
                 }
                 if (!handled)
-                    log.error("Unhandled fault: " + emsg.getCode() + ": " + emsg.getDescription());
+                    log.error("Unhandled fault msg: %s", emsg);
             }
             else if (exceptionHandlers != null && exceptionHandlers.length > 0 && event instanceof FaultEvent) {
                 // Handle fault with default exception handler
                 exceptionHandlers[0].handle(context, ((FaultEvent)event).getMessage(), faultEvent);
             }
             else {
-                log.error("Unknown fault: " + event.toString());
+                log.error("Unknown fault event: %s, msg: %s", event, emsg);
             }
         }
         
-        if (!handled && !serverSession.isLogoutInProgress())
-        	context.getEventBus().raiseEvent(context, ServerSession.CONTEXT_FAULT, event instanceof FaultEvent ? ((FaultEvent)event).getMessage() : null);
-        
-        serverSession.tryLogout();
-    }
-
-
-    public void handleFault(Context context, FaultMessage emsg) {
+        return handled;
     }
 }

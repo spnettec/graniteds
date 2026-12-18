@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -41,5 +41,5 @@ import java.lang.reflect.Method;
  */
 public interface ArgumentPreprocessor {
     
-    Object[] preprocess(Method method, Object[] args);
+    Object[] preprocess(ServerSession serverSession, Method method, Object[] args);
 }

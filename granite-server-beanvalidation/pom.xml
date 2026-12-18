@@ -4,7 +4,7 @@
     <parent>
         <groupId>com.github.heyoulin.graniteds</groupId>
         <artifactId>granite-boot4-parent</artifactId>
-        <version>3.0.2.GA-boot4-r1</version>
+        <version>3.1.1-boot4-r1</version>
     </parent>
     <artifactId>granite-server-beanvalidation</artifactId>
     <dependencies>

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -28,8 +28,6 @@ package org.granite.tide.async;
  * @author William DRAI
  */
 public interface AsyncPublisher {
-    
-    public void initThread();
     
     public void publishMessage(String sessionId, Object eventResult);
 }

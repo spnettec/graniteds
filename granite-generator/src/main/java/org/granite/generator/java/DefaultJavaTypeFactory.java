@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,7 +19,6 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-
 package org.granite.generator.java;
 
 import java.lang.reflect.GenericArrayType;
@@ -39,6 +38,7 @@ import org.granite.generator.as3.As3TypeFactory;
 import org.granite.generator.as3.ClientType;
 import org.granite.generator.as3.PropertyType;
 import org.granite.generator.util.GenericTypeUtil;
+import org.granite.tide.data.Lazy;
 import org.granite.util.ClassUtil;
 
 /**
@@ -63,6 +63,7 @@ public class DefaultJavaTypeFactory implements As3TypeFactory {
     	simpleJava2JavaType.put(buildCacheKey(Float.TYPE), JavaType.FLOAT);
     	simpleJava2JavaType.put(buildCacheKey(Double.TYPE), JavaType.DOUBLE);
     	simpleJava2JavaType.put(buildCacheKey(String.class), JavaType.STRING);
+    	simpleJava2JavaType.put(buildCacheKey(Lazy.class), JavaType.LAZY);
     	
     	propertyJava2JavaType.put(buildCacheKey(Boolean.TYPE), JavaType.BOOLEAN);
     	propertyJava2JavaType.put(buildCacheKey(Integer.TYPE), JavaType.INT);

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -22,9 +22,9 @@
 package org.granite.gravity;
 
 import java.io.IOException;
-import java.io.ObjectOutput;
 import java.io.OutputStream;
 import java.net.SocketException;
+import java.security.Principal;
 import java.util.Collection;
 import java.util.LinkedList;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,6 +32,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -59,12 +60,13 @@ public abstract class AbstractChannel implements Channel {
     protected final String id;
     protected final String sessionId;
 	protected final String clientType;
-    protected final Gravity gravity;
+    protected final GravityInternal gravity;
     protected final ChannelFactory<? extends Channel> factory;
     // protected final ServletConfig servletConfig;
     
     protected final ConcurrentMap<String, Subscription> subscriptions = new ConcurrentHashMap<String, Subscription>();
-    
+    protected Principal userPrincipal;
+
     protected LinkedList<AsyncPublishedMessage> publishedQueue = new LinkedList<AsyncPublishedMessage>();
     protected final Lock publishedQueueLock = new ReentrantLock();
 
@@ -72,14 +74,14 @@ public abstract class AbstractChannel implements Channel {
     protected final Lock receivedQueueLock = new ReentrantLock();
     
     protected final AsyncPublisher publisher;
-    protected final AsyncReceiver httpReceiver;
+    protected final AsyncReceiver receiver;
     
     protected UdpReceiver udpReceiver = null;
     
     ///////////////////////////////////////////////////////////////////////////
     // Constructor.
 
-    protected AbstractChannel(Gravity gravity, String id, ChannelFactory<? extends Channel> factory, String clientType) {        
+    protected AbstractChannel(GravityInternal gravity, String id, ChannelFactory<? extends Channel> factory, String clientType) {
         if (id == null)
         	throw new NullPointerException("id cannot be null");
         
@@ -91,7 +93,7 @@ public abstract class AbstractChannel implements Channel {
         this.factory = factory;
         
         this.publisher = new AsyncPublisher(this);
-        this.httpReceiver = new AsyncReceiver(this);
+        this.receiver = new AsyncReceiver(this);
     }
     
     ///////////////////////////////////////////////////////////////////////////
@@ -116,7 +118,7 @@ public abstract class AbstractChannel implements Channel {
 		return factory;
 	}
 	
-	public Gravity getGravity() {
+	public GravityInternal getGravity() {
 		return gravity;
 	}
 
@@ -132,6 +134,23 @@ public abstract class AbstractChannel implements Channel {
     
     public Subscription removeSubscription(String subscriptionId) {
     	return subscriptions.remove(subscriptionId);
+    }
+    
+    public boolean isConnected() {
+    	return true;
+    }
+    
+    public boolean isAuthenticated() {
+    	return userPrincipal != null;
+    }
+
+    public Principal getUserPrincipal() {
+        return userPrincipal;
+    }
+    public void setUserPrincipal(Principal principal) {
+        this.userPrincipal = principal;
+        
+        gravity.notifyAuthenticated(this, principal);
     }
 
 	public void publish(AsyncPublishedMessage message) throws MessagePublishingException {
@@ -189,7 +208,7 @@ public abstract class AbstractChannel implements Channel {
 		if (message == null)
 			throw new NullPointerException("message cannot be null");
 		
-		Gravity gravity = getGravity();
+		GravityInternal gravity = getGravity();
 
 		if (udpReceiver != null) {
 			if (udpReceiver.isClosed())
@@ -213,7 +232,8 @@ public abstract class AbstractChannel implements Channel {
 		try {
 			if (receivedQueue.size() + 1 > gravity.getGravityConfig().getMaxMessagesQueuedPerChannel())
 				throw new MessageReceivingException(message, "Could not queue message (channel's queue is full) for channel: " + this);
-			
+
+            log.debug("Channel %s queue message %s for client %s", getId(), message.getMessageId(), message.getClientId());
 			receivedQueue.add(message);
 		}
 		finally {
@@ -221,7 +241,7 @@ public abstract class AbstractChannel implements Channel {
 		}
 
 		if (hasAsyncHttpContext())
-			httpReceiver.queue(gravity);
+			receiver.queue(gravity);
 	}
 	
 	public boolean hasReceivedMessage() {
@@ -236,14 +256,6 @@ public abstract class AbstractChannel implements Channel {
 
 	public boolean runReceive() {
 		return runReceived(null);
-	}
-	
-	public ObjectOutput newSerializer(GraniteContext context, OutputStream os) {
-		return context.getGraniteConfig().newAMF3Serializer(os);
-	}
-	
-	public String getSerializerContentType() {
-		return ContentType.AMF.mimeType();
 	}
 	
 	protected void createUdpReceiver(UdpReceiverFactory factory, AsyncHttpContext asyncHttpContext) {
@@ -264,20 +276,11 @@ public abstract class AbstractChannel implements Channel {
 	            null, request, response
 	        );
 	        ((AMFContextImpl)context.getAMFContext()).setCurrentAmf3Message(asyncHttpContext.getConnectMessage());
-	
-	        response.setStatus(HttpServletResponse.SC_OK);
-	        response.setContentType(getSerializerContentType());
-	        response.setDateHeader("Expire", 0L);
-	        response.setHeader("Cache-Control", "no-store");
 	        
-	        os = response.getOutputStream();
-	        
-	        ObjectOutput serializer = newSerializer(context, os);
-	        
-	        serializer.writeObject(new AsyncMessage[] { reply });
-	        
-	        os.flush();
-	        response.flushBuffer();
+	        GravityServletUtil.serialize(gravity, response, new AsyncMessage[] { reply }, ContentType.forMimeType(request.getContentType()));
+		}
+		catch (ServletException e) {
+			log.error(e, "Could not send UDP connect acknowledgement to channel: %s", this);
 		}
 		catch (IOException e) {
 			log.error(e, "Could not send UDP connect acknowledgement to channel: %s", this);
@@ -309,7 +312,7 @@ public abstract class AbstractChannel implements Channel {
 	
 	public boolean runReceived(AsyncHttpContext asyncHttpContext) {
 		
-		Gravity gravity = getGravity();
+		GravityInternal gravity = getGravity();
 		
 		if (asyncHttpContext != null && gravity.hasUdpReceiverFactory()) {
 			UdpReceiverFactory factory = gravity.getUdpReceiverFactory();
@@ -363,35 +366,26 @@ public abstract class AbstractChannel implements Channel {
 				message.setCorrelationId(correlationId);
 				messagesArray[i++] = message;
 			}
-			
+
 			// Setup serialization context (thread local)
 	        GraniteContext context = HttpGraniteContext.createThreadIntance(
 	            gravity.getGraniteConfig(), gravity.getServicesConfig(),
 	            null, request, response
 	        );
 	        ((AMFContextImpl)context.getAMFContext()).setCurrentAmf3Message(asyncHttpContext.getConnectMessage());
-	
+	        
 	        // Write messages to response output stream.
-
-	        response.setStatus(HttpServletResponse.SC_OK);
-	        response.setContentType(getSerializerContentType());
-	        response.setDateHeader("Expire", 0L);
-	        response.setHeader("Cache-Control", "no-store");
-	        
-	        os = response.getOutputStream();
-	        ObjectOutput serializer = newSerializer(context, os);
-	        
-	        log.debug("<< [MESSAGES for channel=%s] %s", this, messagesArray);
-	        
-	        serializer.writeObject(messagesArray);
-	        
-	        os.flush();
-	        response.flushBuffer();
+	        GravityServletUtil.serialize(gravity, response, messagesArray, ContentType.forMimeType(request.getContentType()));
 	        
 	        return true; // Messages were delivered, http context isn't valid anymore.
 		}
+		catch (ServletException e) {
+			log.error(e, "Configuration error for channel: %s", getId());
+			
+			return true;
+		}
 		catch (IOException e) {
-			log.warn(e, "Could not send messages to channel: %s (retrying later)", this);
+			log.warn(e, "Could not send messages to channel: %s (retrying later)", getId());
 			
 			GravityConfig gravityConfig = getGravity().getGravityConfig();
 			if (gravityConfig.isRetryOnError()) {
@@ -400,7 +394,7 @@ public abstract class AbstractChannel implements Channel {
 					if (receivedQueue.size() + messages.size() > gravityConfig.getMaxMessagesQueuedPerChannel()) {
 						log.warn(
 							"Channel %s has reached its maximum queue capacity %s (throwing %s messages)",
-							this,
+							getId(),
 							gravityConfig.getMaxMessagesQueuedPerChannel(),
 							messages.size()
 						);
@@ -444,15 +438,15 @@ public abstract class AbstractChannel implements Channel {
 		}
 	}
 
-    public void destroy() {
+    public final void destroy() {
     	destroy(false);
     }
     
     public void destroy(boolean timeout) {
     	try {
-	    	Gravity gravity = getGravity();
+	    	GravityInternal gravity = getGravity();
 			gravity.cancel(publisher);
-			gravity.cancel(httpReceiver);
+			gravity.cancel(receiver);
 	
 	    	subscriptions.clear();
     	}
@@ -470,7 +464,7 @@ public abstract class AbstractChannel implements Channel {
 	
 	protected boolean queueReceiver() {
 		if (hasReceivedMessage()) {
-			httpReceiver.queue(getGravity());
+			receiver.queue(getGravity());
 			return true;
 		}
 		return false;

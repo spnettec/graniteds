@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -36,11 +36,11 @@ package org.granite.client.tide.spring;
 
 import java.util.Map.Entry;
 
+import org.granite.client.tide.Application;
+import org.granite.client.tide.ApplicationConfigurable;
 import org.granite.client.tide.ContextAware;
 import org.granite.client.tide.EventBus;
 import org.granite.client.tide.NameAware;
-import org.granite.client.tide.Application;
-import org.granite.client.tide.ApplicationConfigurable;
 import org.granite.client.tide.data.Conflicts;
 import org.granite.client.tide.data.DataConflictListener;
 import org.granite.client.tide.data.EntityManager;
@@ -52,6 +52,7 @@ import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
+import org.springframework.context.ConfigurableApplicationContext;
 
 /**
  * @author William DRAI
@@ -63,9 +64,19 @@ public class SpringContextManager extends SimpleContextManager implements Applic
 	public SpringContextManager(Application application) {
 		super(application, new SpringEventBus());
 	}
-
+	
 	public SpringContextManager(Application application, EventBus eventBus) {
 		super(application, eventBus);
+	}
+	
+	public SpringContextManager(ConfigurableApplicationContext applicationContext, Application application) {
+		super(application, new SpringEventBus());
+		setApplicationContext(applicationContext);
+	}
+
+	public SpringContextManager(ConfigurableApplicationContext applicationContext, Application application, EventBus eventBus) {
+		super(application, eventBus);
+		setApplicationContext(applicationContext);
 	}
 	
 	@Override
@@ -94,18 +105,39 @@ public class SpringContextManager extends SimpleContextManager implements Applic
 	
 	@Override
 	public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) throws BeansException {
-		beanFactory.registerSingleton("context", getContext());
-		EntityManager entityManager = getContext().getEntityManager();
-		entityManager.addListener(new SpringDataConflictListener());
-		beanFactory.registerSingleton("entityManager", entityManager);
-        beanFactory.registerSingleton("eventBus", eventBus);
-		beanFactory.registerSingleton("dataManager", getContext().getDataManager());
-		for (Entry<String, Object> entry : getContext().getInitialBeans().entrySet())
-		    beanFactory.registerSingleton(entry.getKey(), entry.getValue());
-		beanFactory.registerScope("view", new ViewScope());
+		if (!beanFactory.containsSingleton("context"))
+			beanFactory.registerSingleton("context", getContext());
+		if (!beanFactory.containsSingleton("entityManager")) {
+			EntityManager entityManager = getContext().getEntityManager();
+			entityManager.addListener(new SpringDataConflictListener());
+			beanFactory.registerSingleton("entityManager", entityManager);
+		}
+		if (!beanFactory.containsSingleton("eventBus"))
+			beanFactory.registerSingleton("eventBus", eventBus);
+		if (!beanFactory.containsSingleton("dataManager"))
+			beanFactory.registerSingleton("dataManager", getContext().getDataManager());
+		for (Entry<String, Object> entry : getContext().getInitialBeans().entrySet()) {
+			if (!beanFactory.containsSingleton(entry.getKey()))
+				beanFactory.registerSingleton(entry.getKey(), entry.getValue());
+		}
+		if (beanFactory.getRegisteredScope("view") == null)
+			beanFactory.registerScope("view", new ViewScope());
 	}
-
-
+	
+	public static SpringContextManager configure(ConfigurableApplicationContext applicationContext, Application application) {
+		final SpringContextManager contextManager = new SpringContextManager(applicationContext, application);
+		
+		applicationContext.addBeanFactoryPostProcessor(new BeanFactoryPostProcessor() {
+			@Override
+			public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) throws BeansException {
+				if (!beanFactory.containsSingleton(SpringContextManager.class.getName()))
+					beanFactory.registerSingleton(SpringContextManager.class.getName(), contextManager);
+			}
+		});
+		return contextManager;
+	}
+	
+	
     private final class SpringDataConflictListener implements DataConflictListener {
 		@Override
 		public void onConflict(EntityManager entityManager, Conflicts conflicts) {

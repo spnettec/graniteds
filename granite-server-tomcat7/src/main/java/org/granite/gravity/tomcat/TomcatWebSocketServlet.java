@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,6 +21,7 @@
  */
 package org.granite.gravity.tomcat;
 
+import java.lang.reflect.Field;
 import java.util.List;
 
 import javax.servlet.ServletConfig;
@@ -30,10 +31,12 @@ import javax.servlet.http.HttpSession;
 
 import org.apache.catalina.websocket.StreamInbound;
 import org.apache.catalina.websocket.WebSocketServlet;
+import org.apache.catalina.websocket.WsHttpServletRequestWrapper;
 import org.granite.context.GraniteContext;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 import org.granite.gravity.GravityManager;
 import org.granite.gravity.GravityServletUtil;
+import org.granite.gravity.websocket.WebSocketUtil;
 import org.granite.logging.Logger;
 import org.granite.messaging.webapp.ServletGraniteContext;
 import org.granite.util.ContentType;
@@ -47,6 +50,16 @@ public class TomcatWebSocketServlet extends WebSocketServlet {
 	private static final long serialVersionUID = 1L;
 	
 	private static final Logger log = Logger.getLogger(TomcatWebSocketServlet.class);
+
+    private static Field requestField = null;
+    static {
+        try {
+            requestField = WsHttpServletRequestWrapper.class.getDeclaredField("request");
+            requestField.setAccessible(true);
+        }
+        catch (NoSuchFieldException e) {
+        }
+    }
 	
 	@Override
 	public void init(ServletConfig config) throws ServletException {
@@ -66,17 +79,18 @@ public class TomcatWebSocketServlet extends WebSocketServlet {
 	
 	@Override
 	protected StreamInbound createWebSocketInbound(String protocol, HttpServletRequest request) {
-		Gravity gravity = GravityManager.getGravity(getServletContext());
+		GravityInternal gravity = (GravityInternal)GravityManager.getGravity(getServletContext());
 		TomcatWebSocketChannelFactory channelFactory = new TomcatWebSocketChannelFactory(gravity);
 		
 		try {
-			String connectMessageId = request.getHeader("connectId") != null ? request.getHeader("connectId") : request.getParameter("connectId");
-			String clientId = request.getHeader("GDSClientId") != null ? request.getHeader("GDSClientId") : request.getParameter("GDSClientId");
-			String clientType = request.getHeader("GDSClientType") != null ? request.getHeader("GDSClientType") : request.getParameter("GDSClientType");
+			String connectMessageId = getHeaderOrParameter(request, "connectId");
+			String clientId = getHeaderOrParameter(request, "GDSClientId");
+			String clientType = getHeaderOrParameter(request, "GDSClientType");
+			
 			String sessionId = null;
 			HttpSession session = request.getSession(false);
 			if (session != null) {
-		        ServletGraniteContext.createThreadInstance(gravity.getGraniteConfig(), gravity.getServicesConfig(), 
+                ServletGraniteContext.createThreadInstance(gravity.getGraniteConfig(), gravity.getServicesConfig(),
 		        	getServletContext(), session, clientType);
 		        
 				sessionId = session.getId();
@@ -87,17 +101,17 @@ public class TomcatWebSocketServlet extends WebSocketServlet {
 						sessionId = request.getCookies()[i].getValue();
 						break;
 					}
-				}				
-				
-				ServletGraniteContext.createThreadInstance(gravity.getGraniteConfig(), gravity.getServicesConfig(), 
+				}
+
+                ServletGraniteContext.createThreadInstance(gravity.getGraniteConfig(), gravity.getServicesConfig(),
 	        		getServletContext(), sessionId, clientType); 
 			}
             else {
                 ServletGraniteContext.createThreadInstance(gravity.getGraniteConfig(), gravity.getServicesConfig(),
                         getServletContext(), (String)null, clientType);
             }
-			
-			log.info("WebSocket connection started %s clientId %s sessionId %s", protocol, clientId, sessionId);
+
+            log.info("WebSocket connection started %s clientId %s sessionId %s", protocol, clientId, sessionId);
 			
 			CommandMessage pingMessage = new CommandMessage();
 			pingMessage.setMessageId(connectMessageId != null ? connectMessageId : "OPEN_CONNECTION");
@@ -112,15 +126,17 @@ public class TomcatWebSocketServlet extends WebSocketServlet {
 			TomcatWebSocketChannel channel = gravity.getChannel(channelFactory, (String)ackMessage.getClientId());
             channel.setSession(session);
 
-            String ctype = request.getContentType();
-            if (ctype == null && protocol.length() > "org.granite.gravity".length())
-                ctype = "application/x-" + protocol.substring("org.granite.gravity.".length());
+            if (gravity.getGraniteConfig().getSecurityService() != null) {
+                try {
+                    gravity.getGraniteConfig().getSecurityService().prelogin(session, request instanceof WsHttpServletRequestWrapper ? requestField.get(request) : request, getServletConfig().getServletName());
+                }
+                catch (IllegalAccessException e) {
+                    log.warn(e, "Could not get internal request object");
+                }
+            }
 
-            ContentType contentType = ContentType.forMimeType(ctype);
-			if (contentType == null) {
-				log.warn("No (or unsupported) content type in request: %s", request.getContentType());
-				contentType = ContentType.AMF;
-			}
+            String ctype = request.getContentType();
+            ContentType contentType = WebSocketUtil.getContentType(ctype, protocol);
 			channel.setContentType(contentType);
 			
 			if (!ackMessage.getClientId().equals(clientId))
@@ -132,7 +148,14 @@ public class TomcatWebSocketServlet extends WebSocketServlet {
 			GraniteContext.release();
 		}
 	}
-//
+	
+	private static String getHeaderOrParameter(HttpServletRequest request, String key) {
+		String value = request.getHeader(key);
+		if (value == null)
+			value = request.getParameter(key);
+		return value;
+	}
+	
 //    @Override
 //    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
 //

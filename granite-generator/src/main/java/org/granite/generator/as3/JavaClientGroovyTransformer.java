@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,7 +19,6 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-
 package org.granite.generator.as3;
 
 import java.io.ByteArrayOutputStream;
@@ -189,8 +188,9 @@ public abstract class JavaClientGroovyTransformer
         if (clientType == null)
         	clientType = getConfig().getAs3TypeFactory().getAs3Type(clazz);
         
-        clientType = clientType.translatePackages(getConfig().getTranslators());
-
+        if (clientType != null)
+        	clientType = clientType.translatePackages(getConfig().getTranslators());
+        
         return clientType;
 	}
 
@@ -224,10 +224,15 @@ public abstract class JavaClientGroovyTransformer
 	public Set<JavaImport> getJavaImports(ClientType clientType, boolean property) {
 		Set<JavaImport> imports = new HashSet<JavaImport>();
 		
+		if (clientType == null)
+			return imports;
+		
 		for (String className : clientType.getImports()) {
 			try {
 		        JavaImport javaImport = property ? javaPropertyImports.get(className) : javaImports.get(className);
 		        if (javaImport == null) {
+		        	// Remove [] from className for array types (temporary fix)
+		        	className = className.replaceAll("\\[\\]", "");
 		            javaImport = new ClientImport(this, className, property);
 		            if (property)
 		            	javaPropertyImports.put(className, javaImport);

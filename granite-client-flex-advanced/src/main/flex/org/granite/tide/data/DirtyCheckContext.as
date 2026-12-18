@@ -1,6 +1,6 @@
 /*
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -39,6 +39,8 @@ package org.granite.tide.data {
     import flash.utils.Dictionary;
     import flash.utils.getQualifiedClassName;
     
+    import mx.collections.ArrayCollection;
+    import mx.collections.ICollectionView;
     import mx.collections.IList;
     import mx.collections.ListCollectionView;
     import mx.core.IUID;
@@ -293,8 +295,8 @@ package org.granite.tide.data {
 						if (saveval !== undefined && ((!val && saveval) || !val.equals(saveval)))
 							return true;
 					}
-					else if (save && (val is IUID || saveval is IUID)) {
-						if (saveval !== undefined && val !== save[p])
+					else if (val is IUID || saveval is IUID) {
+						if (save && val !== saveval)
 							return true;
 						
 						if (isEntityDeepChanged(val, cache))
@@ -611,11 +613,18 @@ package org.granite.tide.data {
 					_dirtyCount++;
 			}
 		
-			var i:int;
+			var i:int, j:int;
         	var save:Array = esave[propName] as Array;
 			var coll:IList = IList(event.target);
-			while (coll is ListCollectionView)
+			var sortsAndFilters:Array = [];
+			while (coll is ListCollectionView) {
+				if (ListCollectionView(coll).filterFunction != null || ListCollectionView(coll).sort != null) {
+					// event.location is the index in the sorted/filtered view, adjust to unfiltered index
+					sortsAndFilters.push({ filterFunction: ListCollectionView(coll).filterFunction, sort: ListCollectionView(coll).sort });
+				}
+				
 				coll = ListCollectionView(coll).list;
+			}
 			
 			if (save == null) {
 				save = esave[propName] = [];
@@ -624,15 +633,28 @@ package org.granite.tide.data {
 				for (i = 0; i < coll.length; i++)
 					save.push(coll.getItemAt(i));
 				
+				// Reapply filters/sorts to current snapshot
+				var snapshot:ListCollectionView = new ArrayCollection(save);
+				for (j = sortsAndFilters.length-1; j >= 0; j--) {
+					snapshot.sort = sortsAndFilters[j].sort;
+					snapshot.filterFunction = sortsAndFilters[j].filterFunction;
+					
+					snapshot.refresh();
+					if (j > 0)
+						snapshot = new ListCollectionView(snapshot);
+				}
+				
 				// Adjust with last event
-				if (event.kind == CollectionEventKind.ADD)
-					save.splice(event.location, event.items.length);
+				if (event.kind == CollectionEventKind.ADD) {
+					for (j = 0; j < event.items.length; j++)
+						snapshot.removeItemAt(event.location);
+				}
 				else if (event.kind == CollectionEventKind.REMOVE) {
-					for (i = 0; i < event.items.length; i++)
-						save.splice(event.location+i, 0, event.items[i]);
+					for (j = 0; j < event.items.length; j++)
+						snapshot.addItemAt(event.items[j], event.location+j);
 				}
 				else if (event.kind == CollectionEventKind.REPLACE)
-					save[event.location] = event.items[0].oldValue;
+					snapshot.setItemAt(event.items[0].oldValue, event.location);
 			}
 			else {
 				if (isSameList(save, coll)) {
@@ -800,11 +822,15 @@ package org.granite.tide.data {
 			var oldDirty:Boolean = _dirtyCount > 0;			
 			var oldDirtyEntity:Boolean = isEntityChanged(owner);
 			
-			var merged:Array = [];
-			
 			var cinfo:Object = ObjectUtil.getClassInfo(entity, null, { includeTransient: false, includeReadOnly: false });
 			var propName:String;
 			var localValue:Object, sourceValue:Object, saveval:*;
+			
+			var toString:Function = function(item:*, index:int, array:Array):String { return item.toString() };
+			var transientProperties:Array = ObjectUtil.getClassInfo(entity, cinfo.properties.map(toString), 
+				{ includeTransient: true, includeReadOnly: false }).properties.map(toString);
+			
+			var merged:Array = transientProperties;
 			
 			var desc:EntityDescriptor = entity is IEntity ? _context.meta_tide.getEntityDescriptor(entity) : null;
 			var versionPropertyName:String = desc != null ? desc.versionPropertyName : null;
@@ -1012,7 +1038,10 @@ package org.granite.tide.data {
                 
                 var val:Object = entity[p];
                 var o:Object, removed:Array = null;
-				if (val is IList && !(val is IPersistentCollection && !IPersistentCollection(val).isInitialized())) {
+				if (val is IList) {
+					if (val is IPersistentCollection && !IPersistentCollection(val).isInitialized())
+						continue;
+				
 					var coll:IList = IList(val);
 					while (coll is ListCollectionView)
 						coll = ListCollectionView(coll).list;
@@ -1036,7 +1065,10 @@ package org.granite.tide.data {
 							resetEntity(IEntity(coll.getItemAt(z)), cache);
 					}
 				}
-				else if (val is IMap && !(val is IPersistentCollection && !IPersistentCollection(val).isInitialized())) {
+				else if (val is IMap) {
+					if (val is IPersistentCollection && !IPersistentCollection(val).isInitialized())
+						continue;
+				
 					var map:IMap = IMap(val);
 					if (map is IWrapper)
 						map = IWrapper(map).object as IMap;

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.lang.reflect.Constructor;
 
+import org.granite.config.GraniteConfig;
 import org.granite.context.GraniteContext;
 import org.granite.gravity.selector.GravityMessageSelector;
 import org.granite.gravity.selector.MessageSelector;
@@ -81,6 +82,10 @@ public class Subscription implements Serializable {
         return channel;
     }
 
+    public String getDestination() {
+        return destination;
+    }
+
     public String getSubTopicId() {
         return subTopicId;
     }
@@ -103,7 +108,7 @@ public class Subscription implements Serializable {
             		GraniteContext context = GraniteContext.getCurrentInstance();
             		if (context == null)
             			throw new IllegalStateException("Cannot parse selector outside of GDS context");
-            		messageSelectorConstructor = context.getGraniteConfig().getMessageSelectorConstructor();
+            		messageSelectorConstructor = ((GraniteConfig)context.getGraniteConfig()).getMessageSelectorConstructor();
             	}
                 if (messageSelectorConstructor == null)
                     this.selector = new GravityMessageSelector(selectorText);
@@ -115,21 +120,29 @@ public class Subscription implements Serializable {
             }
         }
     }
-
-
-    public boolean deliver(Channel fromClient, AsyncMessage message) {
-    	if (noLocal && fromClient.getId().equals(channel.getId()))
+    
+    
+    public boolean accept(Channel fromClient, AsyncMessage message) {
+    	if (noLocal && message.getClientId().equals(channel.getId()))
     		return false;
     	
-        if (selector == null || selector.accept(message)) {
-            try {
-        		message.setHeader(AsyncMessage.DESTINATION_CLIENT_ID_HEADER, subscriptionId);
-				getChannel().receive(message);
-	            return true;
-			} catch (MessageReceivingException e) {
-				log.error(e, "Could not deliver message");
-			}
-        }
+        return selector == null || selector.accept(message);
+    }
+    
+
+    public boolean deliver(Channel fromClient, AsyncMessage message) {
+    	if (!accept(fromClient, message))
+    		return false;
+    	
+        try {
+    		message.setHeader(AsyncMessage.DESTINATION_CLIENT_ID_HEADER, subscriptionId);
+            log.debug("Channel %s deliver message to subscription %s", channel.getId(), subscriptionId);
+			getChannel().receive(message);
+            return true;
+		} 
+        catch (MessageReceivingException e) {
+			log.error(e, "Could not deliver message");
+		}
 
         return false;
     }
@@ -153,6 +166,11 @@ public class Subscription implements Serializable {
         Subscription s = (Subscription)o;
         return getChannel().equals(s.getChannel()) && getSubscriptionId().equals(s.getSubscriptionId());
     }
+
+	@Override
+	public int hashCode() {
+		return (31 * getChannel().hashCode()) + getSubscriptionId().hashCode();
+	}
 
 	@Override
 	public String toString() {

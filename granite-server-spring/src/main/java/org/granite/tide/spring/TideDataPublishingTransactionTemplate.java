@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,14 +19,12 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-
 package org.granite.tide.spring;
-
-import java.util.concurrent.Callable;
 
 import org.granite.gravity.Gravity;
 import org.granite.tide.data.DataEnabled;
 import org.granite.tide.data.DataUpdatePostprocessor;
+import org.granite.util.ThrowableCallable;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.TransactionException;
@@ -79,6 +77,12 @@ public class TideDataPublishingTransactionTemplate extends TransactionTemplate i
             dataEnabled = action.getClass().getAnnotation(DataEnabled.class);
         else if ((action.getClass().isMemberClass() || action.getClass().isAnonymousClass()) && action.getClass().getEnclosingClass().isAnnotationPresent(DataEnabled.class))
             dataEnabled = action.getClass().getEnclosingClass().getAnnotation(DataEnabled.class);
+        else if (action.getClass().getDeclaredFields().length >= 1 && action.getClass().getDeclaredFields()[0].getName().equals("arg$1")) {
+        	// Case of lambdas
+        	Class<?> enclosingClass = action.getClass().getDeclaredFields()[0].getType();
+        	if (enclosingClass.isAnnotationPresent(DataEnabled.class))
+        		dataEnabled = enclosingClass.getAnnotation(DataEnabled.class);
+        }
 
         if (dataEnabled == null || !dataEnabled.useInterceptor())
             return super.execute(action);
@@ -98,11 +102,22 @@ public class TideDataPublishingTransactionTemplate extends TransactionTemplate i
 
         @Override
         public T doInTransaction(final TransactionStatus status) {
-            return tideDataPublishingWrapper.execute(dataEnabled, new Callable<T>() {
-                public T call() throws Exception {
-                    return action.doInTransaction(status);
-                }
-            });
+            try {
+                return tideDataPublishingWrapper.execute(dataEnabled, new ThrowableCallable<T>() {
+                    public T call() throws Throwable {
+                        return action.doInTransaction(status);
+                    }
+                });
+            }
+            catch (Error e) {
+                throw e;
+            }
+            catch (RuntimeException e) {
+                throw e;
+            }
+            catch (Throwable t) {
+                throw new RuntimeException("Error in transaction", t);
+            }
         }
     }
 }

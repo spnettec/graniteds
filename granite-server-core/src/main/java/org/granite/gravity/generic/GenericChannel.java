@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -23,7 +23,7 @@ package org.granite.gravity.generic;
 
 import org.granite.gravity.AbstractChannel;
 import org.granite.gravity.AsyncHttpContext;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 import org.granite.gravity.MessageReceivingException;
 import org.granite.logging.Logger;
 
@@ -38,7 +38,7 @@ public class GenericChannel extends AbstractChannel {
 
     private WaitingContinuation continuation = null;
 
-    public GenericChannel(Gravity gravity, String id, GenericChannelFactory factory, String clientType) {
+    public GenericChannel(GravityInternal gravity, String id, GenericChannelFactory factory, String clientType) {
     	super(gravity, id, factory, clientType);
     }
 
@@ -54,7 +54,7 @@ public class GenericChannel extends AbstractChannel {
         }
     }
     
-    public void close() {
+    public void close(boolean timeout) {
     	try {
             if (this.continuation != null)
                 this.continuation.reset();
@@ -117,13 +117,13 @@ public class GenericChannel extends AbstractChannel {
     }
 
 	@Override
-	public void destroy() {
+	public void destroy(boolean timeout) {
 		try {
-			super.destroy();
+			super.destroy(timeout);
 		}
 		finally {
 			synchronized (this) {
-				close();
+				close(timeout);
 			}
 		}
 	}

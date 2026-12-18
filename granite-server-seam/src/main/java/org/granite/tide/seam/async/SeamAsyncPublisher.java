@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -55,14 +55,6 @@ public class SeamAsyncPublisher implements AsyncPublisher {
         return GravityManager.getGravity(ServletLifecycle.getServletContext());
     }
 
-    public void initThread() {
-    	Gravity gravity = getGravity();
-    	if (gravity == null)
-    		throw new RuntimeException("Gravity service not configured, it is required for asynchronous event publishing");
-    	
-    	gravity.initThread(null, null);
-    }
-    
     public void publishMessage(String sessionId, Object body) {
     	AsyncMessage message = new AsyncMessage();
         message.setHeader(AsyncMessage.SUBTOPIC_HEADER, "tide.events." + sessionId);

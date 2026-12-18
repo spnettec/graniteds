@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,25 +19,21 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-/**
- * 
- */
 package org.granite.test.gravity;
+
+import java.security.Principal;
+import java.util.List;
+import java.util.Set;
 
 import org.granite.config.GraniteConfig;
 import org.granite.config.flex.ServicesConfig;
-import org.granite.context.GraniteContext;
-import org.granite.gravity.AsyncChannelRunner;
 import org.granite.gravity.Channel;
-import org.granite.gravity.ChannelFactory;
 import org.granite.gravity.Gravity;
 import org.granite.gravity.GravityConfig;
-import org.granite.gravity.adapters.ServiceAdapter;
-import org.granite.gravity.udp.UdpReceiverFactory;
+import org.granite.messaging.jmf.SharedContext;
 
 import flex.messaging.messages.AsyncMessage;
 import flex.messaging.messages.Message;
-import org.granite.messaging.jmf.SharedContext;
 
 public class MockGravity implements Gravity {
 
@@ -53,21 +49,6 @@ public class MockGravity implements Gravity {
     public void resetLastMessage() {
         lastMessage = null;
     }
-	
-	public boolean access(String arg0) {
-		return false;
-	}
-
-	public boolean cancel(AsyncChannelRunner arg0) {
-		return false;
-	}
-
-	public void execute(AsyncChannelRunner arg0) {
-	}
-
-	public <C extends Channel> C getChannel(ChannelFactory<C> channelFactory, String channelId) {
-		return null;
-	}
 
     public void setGraniteConfig(GraniteConfig graniteConfig) {
         this.graniteConfig = graniteConfig;
@@ -93,28 +74,16 @@ public class MockGravity implements Gravity {
 		return null;
 	}
 
-	public ServiceAdapter getServiceAdapter(String arg0, String arg1) {
+	public Message handleMessage(Message message) {
 		return null;
 	}
 
-	public Message handleMessage(Message arg0) {
-		return null;
-	}
-
-	public Message handleMessage(ChannelFactory<? extends Channel> channelFactory, Message message) {
-		return null;
-	}
-
-	public Message handleMessage(ChannelFactory<? extends Channel> channelFactory, Message message, boolean b) {
-		return null;
-	}
-
-	public GraniteContext initThread(String sessionId, String clientType) {
-		return null;
-	}
+    public Message handleMessage(Message message, boolean skip) {
+        return null;
+    }
 
 	public boolean isStarted() {
-		return false;
+		return true;
 	}
 
 	public Message publishMessage(AsyncMessage message) {
@@ -122,19 +91,16 @@ public class MockGravity implements Gravity {
 		return null;
 	}
 
-	public Message publishMessage(Channel channelId, AsyncMessage message) {
+	public Message publishMessage(Channel channel, AsyncMessage message) {
 		lastMessage = message;
 		return null;
 	}
 
+    public Message sendRequest(Channel channel, AsyncMessage message) {
+        return null;
+    }
+
 	public void reconfigure(GravityConfig arg0, GraniteConfig arg1) {
-	}
-
-	public void releaseThread() {
-	}
-
-	public Channel removeChannel(String arg0) {
-		return null;
 	}
 
 	public void start() throws Exception {
@@ -147,17 +113,46 @@ public class MockGravity implements Gravity {
 	}
 
     @Override
-    public boolean hasUdpReceiverFactory() {
-        return false;
-    }
-
-    @Override
-    public UdpReceiverFactory getUdpReceiverFactory() {
+    public List<Channel> getConnectedChannels() {
         return null;
     }
 
     @Override
-    public Channel removeChannel(String clientId, boolean timeout) {
+    public Set<Principal> getConnectedUsers() {
         return null;
     }
+
+    @Override
+    public List<Channel> getConnectedChannelsByDestination(String destination) {
+        return null;
+    }
+
+    @Override
+    public Set<Principal> getConnectedUsersByDestination(String destination) {
+        return null;
+    }
+
+    @Override
+    public List<Channel> findConnectedChannelsByUser(String name) {
+        return null;
+    }
+    
+    @Override
+    public Channel findCurrentChannel(String destination) {
+        return null;
+    }
+
+	@Override
+	public void registerListener(Listener listener) {
+	}
+
+	@Override
+	public void unregisterListener(Listener listener) {
+	}
+
+	@Override
+	public Channel findChannelByClientId(String clientId) {
+		return null;
+	}
+
 }

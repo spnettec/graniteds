@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -35,12 +35,13 @@
 package org.granite.client.test.tide;
 
 import org.granite.client.tide.Context;
+import org.granite.client.tide.impl.InstanceFactory;
 import org.granite.client.tide.impl.SimpleInstanceStore;
 
 
 public class MockInstanceStore extends SimpleInstanceStore {
 
-    public MockInstanceStore(Context context) {
-		super(context);
+    public MockInstanceStore(Context context, InstanceFactory instanceFactory) {
+		super(context, instanceFactory);
 	}
 }

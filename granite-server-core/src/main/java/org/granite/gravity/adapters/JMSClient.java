@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -38,7 +38,7 @@ public interface JMSClient {
 
     public void unsubscribe(CommandMessage message) throws Exception;
 
-	public void send(Map<String, ?> params, Object msg, long timeToLive) throws Exception;
+	public void send(Map<String, Object> params, Object msg, long timeToLive) throws Exception;
 
     public void send(AsyncMessage message) throws Exception;
 

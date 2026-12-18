@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -35,6 +35,7 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.Set;
 
+import org.granite.config.ConvertersConfig;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.amf.io.util.ClassGetter;
@@ -88,9 +89,9 @@ public abstract class TideServiceContext implements Serializable {
     	return new Object[] { args[2], args[3] };
     }
     
-    public abstract Object findComponent(String componentName, Class<?> componentClass);
+    public abstract Object findComponent(String componentName, Class<?> componentClass, String componentPath);
     
-    public abstract Set<Class<?>> findComponentClasses(String componentName, Class<?> componentClass);
+    public abstract Set<Class<?>> findComponentClasses(String componentName, Class<?> componentClass, String componentPath);
     
     public abstract void prepareCall(ServiceInvocationContext context, IInvocationCall call, String componentName, Class<?> componentClass);
     
@@ -141,7 +142,7 @@ public abstract class TideServiceContext implements Serializable {
     	
     
     public Object mergeExternal(Object obj, Object previous) {
-        ClassGetter classGetter = GraniteContext.getCurrentInstance().getGraniteConfig().getClassGetter();
+        ClassGetter classGetter = ((ConvertersConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getClassGetter();
         return mergeExternal(classGetter, obj, previous, null, null);
     }
     

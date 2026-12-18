@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,6 +21,10 @@
  */
 package org.granite.messaging.service.security;
 
+import jakarta.servlet.http.HttpSession;
+
+import java.io.Serializable;
+import java.security.Principal;
 import java.util.Map;
 
 /**
@@ -30,9 +34,11 @@ public interface SecurityService {
 
     public void configure(Map<String, String> params);
 
-    public void login(Object credentials) throws SecurityServiceException;
+    public void prelogin(HttpSession session, Object request, String servletName);
 
-    public void login(Object credentials, String charset) throws SecurityServiceException;
+    public Principal login(Object credentials) throws SecurityServiceException;
+
+    public Principal login(Object credentials, String charset) throws SecurityServiceException;
 
     public Object authorize(AbstractSecurityContext context) throws Exception;
 
@@ -41,4 +47,16 @@ public interface SecurityService {
     public void logout() throws SecurityServiceException;
     
     public void handleSecurityException(SecurityServiceException e);
+
+
+    public static interface AuthenticationContext extends Serializable {
+
+        public Principal authenticate(String username, String password);
+
+        public Principal getPrincipal();
+
+        public boolean isUserInRole(String role);
+
+        public void logout();
+    }
 }

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -29,4 +29,8 @@ package org.granite.client.messaging.channel;
 public interface RemotingChannel extends Channel {
 
 	static final int DEFAULT_MAX_CONCURRENT_REQUESTS = 5;
+	
+	public void clearCredentials();
+	
+	public void reauthenticate() throws ChannelException;
 }

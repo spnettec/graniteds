@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -39,8 +39,8 @@ import java.util.Map;
 
 import org.granite.client.tide.Context;
 import org.granite.client.tide.data.spi.DataManager;
-import org.granite.client.tide.data.spi.MergeContext;
 import org.granite.client.tide.data.spi.DataManager.TrackingHandler;
+import org.granite.client.tide.data.spi.MergeContext;
 import org.granite.client.tide.server.ServerSession;
 
 /**
@@ -191,7 +191,7 @@ public interface EntityManager {
      * MergeContext should be released at the end of the process
      * @return current merge context
      */
-    public MergeContext initMerge();
+    public MergeContext initMerge(ServerSession serverSession);
 
     /**
      * Merge an object in the local context
@@ -264,15 +264,22 @@ public interface EntityManager {
      *
      *  @return merged object (should === previous when previous not null)
      */
-    public Object mergeFromEntityManager(EntityManager sourceEntityManager, Object obj, String externalDataSessionId, boolean uninitializing);
+    public Object mergeFromEntityManager(EntityManager sourceEntityManager, ServerSession serverSession, Object obj, String externalDataSessionId, boolean uninitializing);
     
     /**
      *  Merge conversation entity manager context variables in global entity manager 
      *  Only applicable to conversation contexts 
      * 
      *  @param entityManager conversation entity manager
+     *  @param serverSession current server session
      */
-    public void mergeInEntityManager(EntityManager entityManager);
+    public void mergeInEntityManager(EntityManager entityManager, ServerSession serverSession);
+
+    /**
+     * Attach an entity graph in the current entity manager
+     * @param entity
+     */
+    public void attach(Object entity);
     
     /**
      *  Discard changes of entity from last version received from the server
@@ -285,7 +292,14 @@ public interface EntityManager {
      *  Discard changes of all cached entities from last version received from the server
      */ 
     public void resetAllEntities();
-    
+
+    /**
+     *  Current map of saved properties for the the context
+     *
+     *  @return saved properties
+     */
+    public Map<Object, Map<String, Object>> getSavedProperties();
+
     /**
      *  Current map of saved properties for the specified entity
      *  @param entity an entity
@@ -313,6 +327,8 @@ public interface EntityManager {
                 return UPDATE;
             else if ("REMOVE".equals(kind))
                 return REMOVE;
+            else if ("REFRESH".equals(kind))
+            	return REFRESH;
             throw new IllegalArgumentException("Unknown update kind " + kind);
         }
         
@@ -322,6 +338,10 @@ public interface EntityManager {
         
         public <T> String eventName(Class<T> entityClass) {
         	return DATA_EVENT_PREFIX + name().toLowerCase() + "." + entityClass.getSimpleName();
+        }
+
+        public Update of(Object object) {
+            return new Update(this, object);
         }
     }
 
@@ -349,9 +369,14 @@ public interface EntityManager {
         public void setEntity(Object entity) {
             this.entity = entity;
         }
-        
+
         public static Update forUpdate(String kind, Object entity) {
             return new Update(UpdateKind.forName(kind), entity);
+        }
+        
+        @Override
+        public String toString() {
+        	return kind.name() + ":" + entity;
         }
     }
     

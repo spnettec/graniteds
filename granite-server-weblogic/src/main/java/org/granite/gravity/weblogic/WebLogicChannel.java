@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.granite.gravity.AbstractChannel;
 import org.granite.gravity.AsyncHttpContext;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 import org.granite.logging.Logger;
 
 import weblogic.servlet.http.AbstractAsyncServlet;
@@ -53,7 +53,7 @@ public class WebLogicChannel extends AbstractChannel {
     private final AtomicReference<RequestResponseKey> key = new AtomicReference<RequestResponseKey>();
 
     
-	public WebLogicChannel(Gravity gravity, String id, WebLogicChannelFactory factory, String clientType) {
+	public WebLogicChannel(GravityInternal gravity, String id, WebLogicChannelFactory factory, String clientType) {
 		super(gravity, id, factory, clientType);
 	}
 	
@@ -128,16 +128,16 @@ public class WebLogicChannel extends AbstractChannel {
 	}
 
 	@Override
-	public void destroy() {
+	public void destroy(boolean timeout) {
 		try {
-			super.destroy();
+			super.destroy(timeout);
 		}
 		finally {
-			close();
+			close(timeout);
 		}
 	}
 	
-	public void close() {
+	public void close(boolean timeout) {
 		RequestResponseKey key = this.key.getAndSet(null);
 		if (key != null) {
 			try {

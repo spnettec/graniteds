@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,7 +19,6 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-
 package org.granite.generator.as3.reflect;
 
 import java.lang.annotation.Annotation;
@@ -268,7 +267,7 @@ public class JavaBean extends JavaAbstractType {
             }
         }
 
-        // Getter annotated by @ExternalizedProperty.
+        // Getter annotated by @Include.
         if (propertyDescriptors != null) {
             for (PropertyDescriptor property : propertyDescriptors) {
             	Method getter = property.getReadMethod();

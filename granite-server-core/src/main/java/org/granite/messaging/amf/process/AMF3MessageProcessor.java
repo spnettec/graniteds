@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -49,7 +49,7 @@ public abstract class AMF3MessageProcessor {
 
     public static Message process(Message request) {
         GraniteContext context = GraniteContext.getCurrentInstance();
-        AMF3MessageInterceptor interceptor = context.getGraniteConfig().getAmf3MessageInterceptor();
+        AMF3MessageInterceptor interceptor = ((GraniteConfig)context.getGraniteConfig()).getAmf3MessageInterceptor();
         
         Message response = null;
         try {
@@ -108,13 +108,13 @@ public abstract class AMF3MessageProcessor {
                     }
                     else
                         log.error(e, "Could not process security operation: %s", request);
-                    response = new ErrorMessage(request, e);
+                    response = new ErrorMessage(request, e, true);
                 }
             }
         }
 
         if (response == null) {
-            response = new AcknowledgeMessage(request);
+            response = new AcknowledgeMessage(request, true);
             // For SDK 2.0.1_Hotfix2.
             if (request.isSecurityOperation())
                 response.setBody("success");
@@ -140,7 +140,7 @@ public abstract class AMF3MessageProcessor {
             ServiceInvoker<?> service = factory.getServiceInstance(request);
             Object result = service.invoke(request);
 
-            response = new AcknowledgeMessage(request);
+            response = new AcknowledgeMessage(request, true);
             response.setBody(result);
         } catch (ServiceException e) {
             log.debug(e, "Could not process remoting message: %s", request);

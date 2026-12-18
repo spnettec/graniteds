@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -29,9 +29,10 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 import org.granite.gravity.AbstractGravityServlet;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 import org.granite.gravity.GravityManager;
 import org.granite.logging.Logger;
+import org.granite.util.ContentType;
 
 import com.google.apphosting.api.DeadlineExceededException;
 
@@ -61,8 +62,8 @@ public class GravityGAEServlet extends AbstractGravityServlet {
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
 
-		Gravity gravity = GravityManager.getGravity(getServletContext());
-		GAEChannelFactory channelFactory = new GAEChannelFactory((GAEGravity)gravity);
+        GravityInternal gravity = (GravityInternal)GravityManager.getGravity(getServletContext());
+		GAEChannelFactory channelFactory = new GAEChannelFactory(gravity);
 		
 		try {
 			// Setup context (thread local GraniteContext, etc.)
@@ -138,7 +139,7 @@ public class GravityGAEServlet extends AbstractGravityServlet {
 
             log.debug("<< [AMF3 RESPONSES] %s", (Object)amf3Responses);
 
-            serialize(gravity, response, amf3Responses);
+            serialize(gravity, response, amf3Responses, ContentType.forMimeType(request.getContentType()));
 		}
         catch (IOException e) {
             log.error(e, "Gravity message error");

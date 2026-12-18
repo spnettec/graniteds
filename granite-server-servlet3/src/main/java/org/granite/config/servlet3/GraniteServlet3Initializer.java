@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -27,16 +27,27 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.ServiceLoader;
+import java.util.Set;
 
 import javax.servlet.FilterRegistration;
 import javax.servlet.Servlet;
 import javax.servlet.ServletContainerInitializer;
 import javax.servlet.ServletContext;
+import javax.servlet.ServletContextListener;
 import javax.servlet.ServletException;
 import javax.servlet.ServletRegistration;
 import javax.servlet.annotation.HandlesTypes;
 
+import org.granite.clustering.CreateSessionFilter;
 import org.granite.config.ConfigProvider;
 import org.granite.config.GraniteConfig;
 import org.granite.config.GraniteConfigListener;
@@ -65,7 +76,6 @@ import org.granite.messaging.amf.io.util.externalizer.LongExternalizer;
 import org.granite.messaging.amf.process.AMF3MessageInterceptor;
 import org.granite.messaging.service.ExceptionConverter;
 import org.granite.messaging.service.ServiceFactory;
-import org.granite.messaging.service.SimpleServiceFactory;
 import org.granite.messaging.service.security.RemotingDestinationSecurizer;
 import org.granite.messaging.service.security.SecurityService;
 import org.granite.messaging.service.tide.TideComponentAnnotatedWithMatcher;
@@ -74,6 +84,7 @@ import org.granite.messaging.service.tide.TideComponentNameMatcher;
 import org.granite.messaging.service.tide.TideComponentTypeMatcher;
 import org.granite.messaging.webapp.AMFMessageFilter;
 import org.granite.messaging.webapp.AMFMessageServlet;
+import org.granite.tide.simple.SimpleServiceFactory;
 import org.granite.util.TypeUtil;
 import org.granite.util.XMap;
 
@@ -100,6 +111,12 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 			servletContext.setAttribute(GraniteConfigListener.GRANITE_CONFIG_ATTRIBUTE, new Servlet3ServiceConfigurator(clazz));
 			
 		    servletContext.addListener(new GraniteConfigListener());
+		    
+		    if (serverFilter.forceCreateSession() && servletContext.getFilterRegistration("CreateSessionFilter") == null) {
+		    	FilterRegistration.Dynamic createSessionFilter = servletContext.addFilter("CreateSessionFilter", CreateSessionFilter.class);
+		    	createSessionFilter.setAsyncSupported(true);
+		    	createSessionFilter.addMappingForUrlPatterns(null, true, serverFilter.graniteUrlMapping(), serverFilter.gravityUrlMapping());
+		    }
 			
 			if (servletContext.getFilterRegistration("AMFMessageFilter") == null) {
 				FilterRegistration.Dynamic graniteFilter = servletContext.addFilter("AMFMessageFilter", AMFMessageFilter.class);
@@ -123,6 +140,21 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 			catch (ClassNotFoundException e) {
 				servletContext.log("Could not setup GravityAsyncServlet", e);
 			}
+
+            if (servletContext.getServletRegistration("WebSocketServlet") == null) {
+                try {
+                    TypeUtil.forName("javax.websocket.server.ServerEndpointConfig");
+                    try {
+                        servletContext.addListener(TypeUtil.forName("org.granite.gravity.websocket.GravityWebSocketDeployer", ServletContextListener.class));
+                    }
+                    catch (ClassNotFoundException f) {
+                        servletContext.log("Could not setup WebSocket deployer", f);
+                    }
+                }
+                catch (ClassNotFoundException e) {
+                    // No JSR 356 websocket support detected
+                }
+            }
 		}
 	}
 	
@@ -191,11 +223,9 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
                 }
             }
 	        
-	        if (factoryClass == null) {
-	        	factoryClass = SimpleServiceFactory.class;
-	        	useTide = false;
-	        }
-	        
+	        if (factoryClass == null)
+	        	factoryClass = useTide ? SimpleServiceFactory.class : org.granite.messaging.service.SimpleServiceFactory.class;
+
 	    	for (Class<?> ti : tideInterfaces) {
 	    		try {
 	    			graniteConfig.getTideComponentMatchers().add(new TideComponentInstanceOfMatcher(ti.getName(), false));
@@ -275,37 +305,22 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 	    	if (graniteConfig.getSecurityService() == null) {
 	    		String securityServiceClassName = null;
 	    		// Try auto-detect
-	    		try {
-	    			TypeUtil.forName("org.mortbay.jetty.Request");
-	    			securityServiceClassName = "org.granite.messaging.service.security.Jetty6SecurityService";
-	    		}
-	    		catch (ClassNotFoundException e1) {
-	    			try {
-	    				TypeUtil.forName("org.eclipse.jetty.server.Request");
-	        			securityServiceClassName = "org.granite.messaging.service.security.Jetty7SecurityService";
-	    			}
-	    			catch (ClassNotFoundException e1b) {
-		    			try {
-		    				TypeUtil.forName("weblogic.servlet.security.ServletAuthentication");
-		    				securityServiceClassName = "org.granite.messaging.service.security.WebLogicSecurityService";
-		    			}
-		    			catch (ClassNotFoundException e2) {
-		        			try {
-		        				TypeUtil.forName("com.sun.appserv.server.LifecycleEvent");
-		            			securityServiceClassName = "org.granite.messaging.service.security.GlassFishV3SecurityService";
-		        			}
-		        			catch (ClassNotFoundException e3) {
-		        				securityServiceClassName = "org.granite.messaging.service.security.Tomcat7SecurityService";
-		        			}
-		    			}
-		        		try {
-		        			graniteConfig.setSecurityService((SecurityService)TypeUtil.newInstance(securityServiceClassName));
-		            	}
-		            	catch (Exception e) {
-		            		throw new ServletException("Could not setup security service " + securityServiceClassName, e);
-		            	}
-	    			}
-	    		}
+                for (Map.Entry<String, String> entry : securityServicesMap.entrySet()) {
+                    try {
+                        TypeUtil.forName(entry.getKey());
+                        securityServiceClassName = entry.getValue();
+                        break;
+                    }
+                    catch (ClassNotFoundException e) {
+                    }
+                }
+                try {
+                    if (securityServiceClassName != null)
+                        graniteConfig.setSecurityService((SecurityService)TypeUtil.newInstance(securityServiceClassName));
+                }
+                catch (Exception e) {
+                    log.error(e, "Could not setup security service " + securityServiceClassName);
+                }
 	    	}
 	        
 	        if (!serverFilter.amf3MessageInterceptor().equals(AMF3MessageInterceptor.class)) {
@@ -332,14 +347,14 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 	    	XMap factoryProperties = new XMap();
 	    	String lookup = null;
 	        if (useTide) {
-		    	lookup = "java:global/{context.root}/{capitalized.component.name}Bean";
+		    	lookup = "java:global{context.root}/{capitalized.component.name}Bean";
 		    	if (isJBoss6())
 		    		lookup = "{capitalized.component.name}Bean/local";
 		    	if (!("".equals(serverFilter.ejbLookup())))
 		    		lookup = serverFilter.ejbLookup();
 	        }
 	        else {
-		    	lookup = "java:global/{context.root}/{capitalized.destination.id}Bean";
+		    	lookup = "java:global{context.root}/{capitalized.destination.id}Bean";
 		    	if (isJBoss6())
 		    		lookup = "{capitalized.destination.id}Bean/local";
 		    	if (!("".equals(serverFilter.ejbLookup())))
@@ -351,14 +366,16 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 	    			Method m = servletContext.getClass().getMethod("getContextPath");
                     m.setAccessible(true);
 	    			String contextPath = (String)m.invoke(servletContext);
-	    			lookup = lookup.replace("{context.root}", contextPath.substring(1));
+	    			lookup = lookup.replace("{context.root}", contextPath);
 	    		}
 	    		catch (Exception e) {
 	    			log.error(e, "Could not get context path, please define lookup manually in @ServerFilter");
 	    		}
 	    	}
 	    	factoryProperties.put("lookup", lookup);
-
+	    	
+	    	factoryProperties.put("enable-exception-logging", String.valueOf(serverFilter.enableExceptionLogging()));
+	    	
 	        if (useTide) {
 	        	Factory factory = servicesConfig.findFactoryById("tide-" + type + "-factory");
 	        	if (factory == null) {
@@ -391,7 +408,7 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 		        	servicesConfig.addService(service);
 	        	}
 	            
-	        	if (factoryClass.getName().equals("org.granite.tide.ejb.EjbServiceFactory"))
+	        	if (factoryClass.getName().equals("org.granite.tide.ejb.EjbServiceFactory") || factoryClass.getName().equals("org.granite.tide.simple.SimpleServiceFactory"))
 	        		servicesConfig.scan(null);
 	        	
 	        	log.info("Registered Tide " + factoryClass + " service factory and " + type + " destination");
@@ -419,22 +436,26 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 			catch (Throwable t) {
 			}
 			return false;
-		}		
-	    
-	    private static void initSecurizer(AbstractMessagingDestination messagingDestination, Class<? extends GravityDestinationSecurizer> securizerClass, ConfigProvider configProvider) {
-			if (securizerClass != GravityDestinationSecurizer.class) {
-				if (configProvider != null)
-					messagingDestination.setSecurizer(configProvider.findInstance(securizerClass));
-				if (messagingDestination.getSecurizer() == null)
-					messagingDestination.setSecurizerClassName(securizerClass.getName());
-			}
-	    }
+		}
+
+        private static Map<String, String> securityServicesMap = new LinkedHashMap<String, String>();
+        static {
+            securityServicesMap.put("org.mortbay.jetty.Request", "org.granite.messaging.service.security.Jetty6SecurityService");
+            securityServicesMap.put("org.eclipse.jetty.websocket.servlet.PostUpgradedHttpServletRequest", "org.granite.messaging.service.security.Jetty9SecurityService");
+            securityServicesMap.put("org.eclipse.jetty.server.Authentication", "org.granite.messaging.service.security.Jetty8SecurityService");
+            securityServicesMap.put("weblogic.servlet.security.ServletAuthentication", "org.granite.messaging.service.security.WebLogicSecurityService");
+            securityServicesMap.put("com.sun.appserv.server.LifecycleEvent", "org.granite.messaging.service.security.GlassFishV3SecurityService");
+            securityServicesMap.put("io.undertow.server.HttpServerExchange", "org.granite.messaging.service.security.UndertowSecurityService");
+            securityServicesMap.put("org.apache.catalina.connector.Request", "org.granite.messaging.service.security.Tomcat7SecurityService");
+        }
 
 		
 		public void configureGravityServices(ServletContext servletContext) throws ServletException {
 	        ServicesConfig servicesConfig = ServletServicesConfig.loadConfig(servletContext);
 	        
 	        ConfigProvider configProvider = (ConfigProvider)servletContext.getAttribute(GraniteConfigListener.GRANITE_CONFIG_PROVIDER_ATTRIBUTE);
+	        
+	        ServiceLoader<Servlet3Configurator> configurators = ServiceLoader.load(Servlet3Configurator.class);
 	        
 	        for (Field field : serverFilterClass.getDeclaredFields()) {
 	        	if (field.isAnnotationPresent(MessagingDestination.class)) {
@@ -443,6 +464,8 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 	        		messagingDestination.setId(field.getName());
 	        		messagingDestination.setNoLocal(md.noLocal());
 	        		messagingDestination.setSessionSelector(md.sessionSelector());
+                    if (md.securityRoles().length > 0)
+                        messagingDestination.setRoles(Arrays.asList(md.securityRoles()));
 	        		initSecurizer(messagingDestination, md.securizer(), configProvider);
 	        		messagingDestination.initServices(servicesConfig);
 	        	}
@@ -452,6 +475,8 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 	        		messagingDestination.setId(field.getName());
 	        		messagingDestination.setNoLocal(md.noLocal());
 	        		messagingDestination.setSessionSelector(md.sessionSelector());
+                    if (md.securityRoles().length > 0)
+                        messagingDestination.setRoles(Arrays.asList(md.securityRoles()));
 	        		initSecurizer(messagingDestination, md.securizer(), configProvider);
 	        		messagingDestination.initServices(servicesConfig);
 	        		messagingDestination.setName(md.name());
@@ -468,6 +493,8 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 	        		messagingDestination.setId(field.getName());
 	        		messagingDestination.setNoLocal(md.noLocal());
 	        		messagingDestination.setSessionSelector(md.sessionSelector());
+                    if (md.securityRoles().length > 0)
+                        messagingDestination.setRoles(Arrays.asList(md.securityRoles()));
 	        		initSecurizer(messagingDestination, md.securizer(), configProvider);
 	        		messagingDestination.initServices(servicesConfig);
 	        		messagingDestination.setName(md.name());
@@ -483,7 +510,24 @@ public class GraniteServlet3Initializer implements ServletContainerInitializer {
 	        		messagingDestination.setFileStoreRoot(md.fileStoreRoot());
 	        		messagingDestination.initServices(servicesConfig);
 	        	}
+	        	else {
+	        		for (Iterator<Servlet3Configurator> iconf = configurators.iterator(); iconf.hasNext(); ) {
+	        			Servlet3Configurator conf = iconf.next();
+	        			if (conf.handleField(field, configProvider, servicesConfig))
+	        				break;
+	        		}
+	        	}
 	        }
 		}
 	}
+	
+    public static void initSecurizer(AbstractMessagingDestination messagingDestination, Class<? extends GravityDestinationSecurizer> securizerClass, ConfigProvider configProvider) {
+		if (securizerClass != GravityDestinationSecurizer.class) {
+			if (configProvider != null)
+				messagingDestination.setSecurizer(configProvider.findInstance(securizerClass));
+			if (messagingDestination.getSecurizer() == null)
+				messagingDestination.setSecurizerClassName(securizerClass.getName());
+		}
+    }
+
 }

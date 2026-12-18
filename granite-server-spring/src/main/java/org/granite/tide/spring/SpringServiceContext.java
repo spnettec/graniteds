@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -46,6 +46,7 @@ import org.granite.tide.annotations.BypassTideMerge;
 import org.granite.tide.async.AsyncPublisher;
 import org.granite.tide.data.DataContext;
 import org.granite.tide.data.DataUpdatePostprocessor;
+import org.granite.tide.data.DisableRemoteUpdates;
 import org.granite.tide.invocation.ContextUpdate;
 import org.granite.tide.invocation.InvocationResult;
 import org.granite.util.TypeUtil;
@@ -108,7 +109,7 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
     }    
     
     @Override
-    public Object findComponent(String componentName, Class<?> componentClass) {
+    public Object findComponent(String componentName, Class<?> componentClass, String componentPath) {
     	Object bean = null;
     	String key = COMPONENT_ATTR + (componentName != null ? componentName : "_CLASS_" + componentClass.getName());
     	
@@ -119,57 +120,14 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
     			return bean;
     	}
     	
-    	ApplicationContext springContext = getSpringContext();
     	try {
-    		if (componentClass != null) {
-	    		Map<String, ?> beans = springContext.getBeansOfType(componentClass);
-	    		if (beans.size() == 1)
-	    			bean = beans.values().iterator().next();
-	    		else if (beans.size() > 1 && componentName != null && !("".equals(componentName))) {
-	    			if (beans.containsKey(componentName))
-	    				bean = beans.get(componentName);
-	    		}
-	    		else if (beans.isEmpty() && springContext.getClass().getName().indexOf("Grails") > 0 && componentClass.getName().endsWith("Service")) {
-	    			try {
-		    			Object serviceClass = springContext.getBean(componentClass.getName() + "ServiceClass");	    			
-		    			Method m = serviceClass.getClass().getMethod("getPropertyName");
-		    			String compName = (String)m.invoke(serviceClass);
-		    			bean = springContext.getBean(compName);
-	    			}
-	    			catch (NoSuchMethodException e) {
-	    				log.error(e, "Could not get service class for %s", componentClass.getName());
-	    			}
-	    			catch (InvocationTargetException e) {
-	    				log.error(e.getCause(), "Could not get service class for %s", componentClass.getName());
-	    			}
-	    			catch (IllegalAccessException e) {
-	    				log.error(e.getCause(), "Could not get service class for %s", componentClass.getName());
-	    			}
-	    		}
-    		}
-    		if (bean == null && componentName != null && !("".equals(componentName)))
-    			bean = springContext.getBean(componentName);
-    		
-            if (context != null)
-            	context.getRequestMap().put(key, bean);
-            return bean;
+			bean = internalFindComponent(componentName, componentClass, componentPath);
+			
+	        if (context != null)
+	        	context.getRequestMap().put(key, bean);
+	        return bean;
         }
     	catch (NoSuchBeanDefinitionException nexc) {
-        	if (componentName != null && componentName.endsWith("Controller")) {
-        		try {
-        			int idx = componentName.lastIndexOf(".");
-        			String controllerName = idx > 0 
-        				? componentName.substring(0, idx+1) + componentName.substring(idx+1, idx+2).toUpperCase() + componentName.substring(idx+2)
-        				: componentName.substring(0, 1).toUpperCase() + componentName.substring(1);
-        			bean = getSpringContext().getBean(controllerName);
-                    if (context != null)
-                    	context.getRequestMap().put(key, bean);
-        			return bean;
-        		}
-            	catch (NoSuchBeanDefinitionException nexc2) {
-            	}
-        	}
-        	
             String msg = "Spring service named '" + componentName + "' does not exist.";
             ServiceException e = new ServiceException(msg, nexc);
             throw e;
@@ -180,10 +138,45 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
             throw e;
         }    
     }
+
+	protected Object internalFindComponent(String componentName, Class<?> componentClass, String componentPath) {
+		Object bean = null;
+		
+		if (componentClass != null) {
+			Map<String, ?> beans = springContext.getBeansOfType(componentClass);
+			if (beans.size() == 1)
+				bean = beans.values().iterator().next();
+			else if (beans.size() > 1 && componentName != null && !("".equals(componentName))) {
+				if (beans.containsKey(componentName))
+					bean = beans.get(componentName);
+			}
+			else if (beans.isEmpty() && springContext.getClass().getName().indexOf("Grails") > 0 && componentClass.getName().endsWith("Service")) {
+				try {
+					Object serviceClass = springContext.getBean(componentClass.getName() + "ServiceClass");	    			
+					Method m = serviceClass.getClass().getMethod("getPropertyName");
+					String compName = (String)m.invoke(serviceClass);
+					bean = springContext.getBean(compName);
+				}
+				catch (NoSuchMethodException e) {
+					log.error(e, "Could not get service class for %s", componentClass.getName());
+				}
+				catch (InvocationTargetException e) {
+					log.error(e.getCause(), "Could not get service class for %s", componentClass.getName());
+				}
+				catch (IllegalAccessException e) {
+					log.error(e.getCause(), "Could not get service class for %s", componentClass.getName());
+				}
+			}
+		}
+		if (bean == null && componentName != null && !("".equals(componentName)))
+			bean = springContext.getBean(componentName);
+		
+		return bean;
+	}
     
     @Override
     @SuppressWarnings("unchecked")
-    public Set<Class<?>> findComponentClasses(String componentName, Class<?> componentClass) {
+    public Set<Class<?>> findComponentClasses(String componentName, Class<?> componentClass, String methodName) {
     	String key = COMPONENT_CLASS_ATTR + componentName;
     	Set<Class<?>> classes = null; 
     	GraniteContext context = GraniteContext.getCurrentInstance();
@@ -193,7 +186,7 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
     			return classes;
     	}
     	
-        Object bean = findComponent(componentName, componentClass);
+        Object bean = findComponent(componentName, componentClass, methodName);
         classes = buildComponentClasses(bean);        
         if (classes == null)
         	return null;
@@ -215,7 +208,7 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
 	        classes.add(AopUtils.getTargetClass(bean));
         }
         catch (Exception e) {
-            log.warn(e, "Could not get AOP class for component " + bean.getClass());
+            log.warn(e, "Could not get AOP class for component %s", bean.getClass().getName());
         	return null;
         }
         
@@ -234,7 +227,7 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
 	        	return true;
         }
         catch (Exception e) {
-            log.warn(e, "Could not get AOP class for component " + bean.getClass());
+            log.warn(e, "Could not get AOP class for component %s", bean.getClass().getName());
         }
         
         return false;
@@ -253,8 +246,11 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
 	        if (m.isAnnotationPresent(annotationClass))
 	        	return true;
 		}
+    	catch (NoSuchMethodException nsme) {
+    		// Might happen in the AOP target if the method is implemented by a proxy
+    	}
     	catch (Exception e) {
-    		log.warn("Could not find bean method", e);
+    		log.warn(e, "Could not get AOP class for component %s (looking for method %s)", bean.getClass().getName(), methodName);
     	}
     	
     	return false;
@@ -265,7 +261,7 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
     public void prepareCall(ServiceInvocationContext context, IInvocationCall c, String componentName, Class<?> componentClass) {
     	DataContext.init();
     	
-    	DataUpdatePostprocessor dupp = (DataUpdatePostprocessor)findComponent(null, DataUpdatePostprocessor.class);
+    	DataUpdatePostprocessor dupp = (DataUpdatePostprocessor)findComponent(null, DataUpdatePostprocessor.class, null);
     	if (dupp != null)
     		DataContext.get().setDataUpdatePostprocessor(dupp);
     }
@@ -273,8 +269,6 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
     @Override
     public IInvocationResult postCall(ServiceInvocationContext context, Object result, String componentName, Class<?> componentClass) {
 		List<ContextUpdate> results = null;
-    	DataContext dataContext = DataContext.get();
-		Object[][] updates = dataContext != null ? dataContext.getUpdates() : null;
 		
         InvocationResult ires = new InvocationResult(result, results);
     	if (isBeanAnnotationPresent(context.getBean(), BypassTideMerge.class))
@@ -282,7 +276,12 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
     	else if (isBeanMethodAnnotationPresent(context.getBean(), context.getMethod().getName(), context.getMethod().getParameterTypes(), BypassTideMerge.class))
 			ires.setMerge(false);
     	
-        ires.setUpdates(updates);
+    	if (!isBeanAnnotationPresent(context.getBean(), DisableRemoteUpdates.class) && 
+    		!isBeanMethodAnnotationPresent(context.getBean(), context.getMethod().getName(), context.getMethod().getParameterTypes(), DisableRemoteUpdates.class)) {
+	    	DataContext dataContext = DataContext.get();
+			Object[][] updates = dataContext != null ? dataContext.getUpdates() : null;
+	        ires.setUpdates(updates);
+    	}
         
         return ires;
     }
@@ -351,7 +350,7 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
             String emfBeanName = entityManagerFactoryBeanName != null ? entityManagerFactoryBeanName : "entityManagerFactory";
             try {
             	// Lookup the specified entity manager factory
-                Object emf = findComponent(emfBeanName, null);
+                Object emf = findComponent(emfBeanName, null, null);
                 
                 // Try to determine the Spring transaction manager
                 TideTransactionManager tm = null;
@@ -395,6 +394,6 @@ public class SpringServiceContext extends TideServiceContext implements Applicat
             }
         }
         
-        return (TidePersistenceManager)findComponent(persistenceManagerBeanName, null);
+        return (TidePersistenceManager)findComponent(persistenceManagerBeanName, null, null);
     }
 }

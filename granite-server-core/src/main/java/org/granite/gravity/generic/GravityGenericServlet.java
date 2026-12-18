@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -29,9 +29,10 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.granite.gravity.AbstractGravityServlet;
 import org.granite.gravity.AsyncHttpContext;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 import org.granite.gravity.GravityManager;
 import org.granite.logging.Logger;
+import org.granite.util.ContentType;
 
 import flex.messaging.messages.AsyncMessage;
 import flex.messaging.messages.Message;
@@ -51,7 +52,7 @@ public class GravityGenericServlet extends AbstractGravityServlet {
         
     	log.debug("doPost: from %s:%d", request.getRemoteAddr(), request.getRemotePort());
 
-		Gravity gravity = GravityManager.getGravity(getServletContext());
+		GravityInternal gravity = (GravityInternal)GravityManager.getGravity(getServletContext());
 		GenericChannelFactory channelFactory = new GenericChannelFactory(gravity);
 		
 		try {
@@ -67,7 +68,7 @@ public class GravityGenericServlet extends AbstractGravityServlet {
 					GenericChannel channel = gravity.getChannel(channelFactory, channelId);
 					// Reset channel continuation instance and deliver pending messages.
 					synchronized (channel) {
-						channel.close();
+						channel.close(false);
 						channel.runReceived(new AsyncHttpContext(request, response, connect));
 					}
 				}
@@ -125,8 +126,8 @@ public class GravityGenericServlet extends AbstractGravityServlet {
             }
 
             log.debug("<< [AMF3 RESPONSES] %s", (Object)amf3Responses);
-
-            serialize(gravity, response, amf3Responses);
+            
+            serialize(gravity, response, amf3Responses, ContentType.forMimeType(request.getContentType()));
 		}
         catch (IOException e) {
             log.error(e, "Gravity message error");

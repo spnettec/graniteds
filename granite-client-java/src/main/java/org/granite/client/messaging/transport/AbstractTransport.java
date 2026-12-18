@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -54,6 +54,16 @@ public abstract class AbstractTransport<C> implements Transport {
 	@Override
 	public C getContext() {
 		return context;
+	}
+
+	@Override
+    public boolean isDisconnectAfterAuthenticationFailure() {
+        return false;
+    }
+	
+	@Override
+	public boolean isAuthenticationAfterReconnectWithRemoting() {
+		return false;
 	}
 
 	@Override

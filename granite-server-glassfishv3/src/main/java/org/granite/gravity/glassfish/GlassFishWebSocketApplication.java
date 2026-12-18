@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,25 +21,28 @@
  */
 package org.granite.gravity.glassfish;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.regex.Pattern;
+import com.sun.grizzly.tcp.Request;
+import com.sun.grizzly.websockets.DefaultWebSocket;
+import com.sun.grizzly.websockets.WebSocket;
+import com.sun.grizzly.websockets.WebSocketApplication;
+
+import flex.messaging.messages.CommandMessage;
+import flex.messaging.messages.Message;
+
+import org.granite.context.GraniteContext;
+import org.granite.gravity.GravityInternal;
+import org.granite.gravity.websocket.WebSocketUtil;
+import org.granite.logging.Logger;
+import org.granite.messaging.webapp.ServletGraniteContext;
+import org.granite.util.ContentType;
 
 import javax.servlet.ServletContext;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 
-import com.sun.grizzly.websockets.*;
-import org.granite.context.GraniteContext;
-import org.granite.gravity.Gravity;
-import org.granite.logging.Logger;
-import org.granite.messaging.webapp.ServletGraniteContext;
-import org.granite.util.ContentType;
-
-import com.sun.grizzly.tcp.Request;
-
-import flex.messaging.messages.CommandMessage;
-import flex.messaging.messages.Message;
+import java.util.Collections;
+import java.util.List;
+import java.util.regex.Pattern;
 
 
 public class GlassFishWebSocketApplication extends WebSocketApplication {
@@ -47,15 +50,17 @@ public class GlassFishWebSocketApplication extends WebSocketApplication {
 	private static final Logger log = Logger.getLogger(GlassFishWebSocketApplication.class);
 	
 	private final ServletContext servletContext;
-	private final Gravity gravity;
+	private final GravityInternal gravity;
 	private final Pattern mapping;
+    private final String servletName;
     private String protocol;
 
 
-	public GlassFishWebSocketApplication(ServletContext servletContext, Gravity gravity, String mapping) {
+	public GlassFishWebSocketApplication(ServletContext servletContext, GravityInternal gravity, String mapping, String servletName) {
 		this.servletContext = servletContext;
 		this.gravity = gravity;
 		this.mapping = Pattern.compile(".*" + mapping.replace("*", ".*") + "$");
+        this.servletName = servletName;
 	}
 
 	@Override
@@ -84,9 +89,10 @@ public class GlassFishWebSocketApplication extends WebSocketApplication {
         HttpServletRequest request = ((DefaultWebSocket)websocket).getRequest();
 		
 		try {
-            String connectMessageId = request.getHeader("connectId") != null ? request.getHeader("connectId") : request.getParameter("connectId");
-            String clientId = request.getHeader("GDSClientId") != null ? request.getHeader("GDSClientId") : request.getParameter("GDSClientId");
-            String clientType = request.getHeader("GDSClientType") != null ? request.getHeader("GDSClientType") : request.getParameter("GDSClientType");
+            String connectMessageId = getHeaderOrParameter(request, "connectId");
+            String clientId = getHeaderOrParameter(request, "GDSClientId");
+            String clientType = getHeaderOrParameter(request, "GDSClientType");
+            
             String sessionId = null;
             HttpSession session = request.getSession("true".equals(servletContext.getInitParameter("org.granite.gravity.websocket.forceCreateSession")));
             if (session != null) {
@@ -112,6 +118,9 @@ public class GlassFishWebSocketApplication extends WebSocketApplication {
 
             log.info("WebSocket connection started %s clientId %s sessionId %s", protocol, clientId, sessionId);
 
+            if (gravity.getGraniteConfig().getSecurityService() != null)
+                gravity.getGraniteConfig().getSecurityService().prelogin(session, request, servletName);
+
             CommandMessage pingMessage = new CommandMessage();
 			pingMessage.setMessageId(connectMessageId != null ? connectMessageId : "OPEN_CONNECTION");
 			pingMessage.setOperation(CommandMessage.CLIENT_PING_OPERATION);
@@ -126,14 +135,7 @@ public class GlassFishWebSocketApplication extends WebSocketApplication {
             channel.setSession(session);
 
             String ctype = request.getContentType();
-            if (ctype == null && protocol.length() > "org.granite.gravity".length())
-                ctype = "application/x-" + protocol.substring("org.granite.gravity.".length());
-
-			ContentType contentType = ContentType.forMimeType(ctype);
-			if (contentType == null) {
-				log.warn("No (or unsupported) content type in request: %s", request.getContentType());
-				contentType = ContentType.AMF;
-			}
+            ContentType contentType = WebSocketUtil.getContentType(ctype, protocol);
 			channel.setContentType(contentType);
 
 			if (!ackMessage.getClientId().equals(clientId))
@@ -144,5 +146,12 @@ public class GlassFishWebSocketApplication extends WebSocketApplication {
 		finally {
 			GraniteContext.release();
 		}
+    }
+    
+    private static String getHeaderOrParameter(HttpServletRequest servletRequest, String key) {
+    	String value = servletRequest.getHeader(key);
+    	if (value == null)
+    		value = servletRequest.getParameter(key);
+    	return value;
     }
 }

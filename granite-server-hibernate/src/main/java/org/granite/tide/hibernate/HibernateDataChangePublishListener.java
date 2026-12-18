@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -35,13 +35,16 @@ import java.util.Set;
 
 import javax.persistence.Entity;
 
+import org.granite.tide.data.AnnotationUtils;
 import org.granite.tide.data.Change;
 import org.granite.tide.data.ChangeRef;
 import org.granite.tide.data.CollectionChange;
 import org.granite.tide.data.DataContext;
-import org.granite.tide.data.DataUtils;
 import org.granite.tide.data.DataContext.EntityUpdate;
 import org.granite.tide.data.DataContext.EntityUpdateType;
+import org.granite.tide.data.DataPublishListener;
+import org.granite.tide.data.ExcludeFromDataPublish;
+import org.granite.tide.data.Utils;
 import org.hibernate.EntityMode;
 import org.hibernate.HibernateException;
 import org.hibernate.collection.PersistentCollection;
@@ -71,52 +74,75 @@ public class HibernateDataChangePublishListener implements PostInsertEventListen
 
 
     public void onPostInsert(PostInsertEvent event) {
-        DataContext.addUpdate(EntityUpdateType.PERSIST, event.getEntity());
+    	if (DataPublishListener.handleExclude(event.getEntity()))
+    		return;
+    	
+        DataContext.addUpdate(EntityUpdateType.PERSIST, event.getEntity(), event.getEntity());
     }
 
     public void onPostUpdate(PostUpdateEvent event) {
-        if (event.getDirtyProperties().length > 0) {
-        	Change change = getChange(event.getPersister(), event.getPersister().getEntityName(), event.getId(), event.getEntity());
-        	if (change != null) {
+    	if (DataPublishListener.handleExclude(event.getEntity()))
+    		return;
+    	
+        if (event.getDirtyProperties() != null && event.getDirtyProperties().length > 0) {
+        	Object change = getChange(event.getPersister(), event.getPersister().getEntityName(), event.getId(), event.getEntity());
+        	if (change instanceof Change) {
         		for (int i = 0; i < event.getDirtyProperties().length; i++) {
         			int pidx = event.getDirtyProperties()[i];
-    				change.getChanges().put(event.getPersister().getPropertyNames()[pidx], event.getState()[pidx]);
+        			String pname = event.getPersister().getPropertyNames()[pidx];
+        			if (AnnotationUtils.isAnnotatedWith(event.getEntity(), pname, ExcludeFromDataPublish.class))
+        				continue;
+        			
+    				((Change)change).getChanges().put(pname, event.getState()[pidx]);
         		}
         	}
-        	else
-        		DataContext.addUpdate(EntityUpdateType.UPDATE, event.getEntity());
+        	else if (change == null)
+        		DataContext.addUpdate(EntityUpdateType.UPDATE, event.getEntity(), event.getEntity());
         }
     }
 
     public void onPostDelete(PostDeleteEvent event) {
+    	if (DataPublishListener.handleExclude(event.getEntity()))
+    		return;
+    	
     	String uid = getUid(event.getPersister(), event.getEntity());
     	if (uid != null) {
 			ChangeRef deleteRef = new ChangeRef(event.getPersister().getEntityName(), uid, event.getId());
-    		DataContext.addUpdate(EntityUpdateType.REMOVE, deleteRef);
+    		DataContext.addUpdate(EntityUpdateType.REMOVE, deleteRef, event.getEntity());
     	}
     	else
-    		DataContext.addUpdate(EntityUpdateType.REMOVE, event.getEntity());
+    		DataContext.addUpdate(EntityUpdateType.REMOVE, event.getEntity(), event.getEntity());
     }
-    
-    private static Change getChange(EntityPersister persister, String entityName, Serializable id, Object entity) {
+
+    @SuppressWarnings("deprecation")
+	private static Object getChange(EntityPersister persister, String entityName, Serializable id, Object entity) {
     	Number version = (Number)persister.getVersion(entity, EntityMode.POJO);
     	String uid = getUid(persister, entity);
     	if (uid == null)
     		return null;
     	
-		Change change = null;
+		Object change = null;
     	for (EntityUpdate du : DataContext.get().getDataUpdates()) {
-    		if (du.type.equals(EntityUpdateType.UPDATE.name()) 
-    				&& ((Change)du.entity).getClassName().equals(entityName)
-    	    		&& ((Change)du.entity).getId().equals(id)) {
-    			change = (Change)du.entity;
-    			break;
+    		if (du.entity instanceof Change) {
+	    		if (du.type == EntityUpdateType.UPDATE
+	    				&& ((Change)du.entity).getClassName().equals(entityName)
+	    	    		&& ((Change)du.entity).getId().equals(id)) {
+	    			change = du.entity;
+	    			break;
+	    		}
+    		}
+    		else if (du.entity.getClass().getName().equals(entityName)
+					&& id.equals(persister.getIdentifier(entity, EntityMode.POJO))) {
+				change = du.entity;
+				break;
     		}
     	}
     	if (change == null) {
     		change = new Change(entityName, id, version, uid);
-    		DataContext.addUpdate(EntityUpdateType.UPDATE, change, 1);
+    		DataContext.addUpdate(EntityUpdateType.UPDATE, change, entity, 1);
     	}
+    	else if (change instanceof Change)
+    		((Change)change).updateVersion(version);
 		return change;
     }
 
@@ -131,18 +157,19 @@ public class HibernateDataChangePublishListener implements PostInsertEventListen
     @SuppressWarnings("unchecked")
 	public void onPreUpdateCollection(PreCollectionUpdateEvent event) {
     	Object owner = event.getAffectedOwnerOrNull();
-    	if (owner == null)
+    	if (DataPublishListener.handleExclude(owner))
     		return;
     	
     	CollectionEntry collectionEntry = event.getSession().getPersistenceContext().getCollectionEntry(event.getCollection());
     	
-    	Change change = getChange(collectionEntry.getLoadedPersister().getOwnerEntityPersister(), event.getAffectedOwnerEntityName(), event.getAffectedOwnerIdOrNull(), owner);
-    	if (change == null)
+    	String propertyName = collectionEntry.getRole().substring(collectionEntry.getLoadedPersister().getOwnerEntityPersister().getEntityName().length()+1);
+		
+    	Object change = getChange(collectionEntry.getLoadedPersister().getOwnerEntityPersister(), event.getAffectedOwnerEntityName(), event.getAffectedOwnerIdOrNull(), owner);
+    	if (change == null || !(change instanceof Change))
     		return;
     	
     	PersistentCollection newColl = event.getCollection();
     	Serializable oldColl = collectionEntry.getSnapshot();
-    	String propertyName = collectionEntry.getRole().substring(collectionEntry.getLoadedPersister().getOwnerEntityPersister().getEntityName().length()+1);
     	
     	if (oldColl == null && newColl.hasQueuedOperations()) {
     		List<Object[]> added = new ArrayList<Object[]>();    		
@@ -189,20 +216,20 @@ public class HibernateDataChangePublishListener implements PostInsertEventListen
     		for (Object[] obj : updated)
     			collChanges[idx++] = new CollectionChange(0, obj[0], obj[1]);
     		
-    		change.addCollectionChanges(propertyName, collChanges);
+    		((Change)change).addCollectionChanges(propertyName, collChanges);
     	}
     	else if (oldColl != null && newColl instanceof List<?>) {
     		List<?> oldSnapshot = (List<?>)oldColl;
     		List<?> newList = (List<?>)newColl;
     		
-    		List<Object[]> ops = DataUtils.diffLists(oldSnapshot, newList);    		
+    		List<Object[]> ops = Utils.diffLists(oldSnapshot, newList);    		
     		
     		CollectionChange[] collChanges = new CollectionChange[ops.size()];
     		int idx = 0;
     		for (Object[] obj : ops)
     			collChanges[idx++] = new CollectionChange((Integer)obj[0], obj[1], obj[2]);
     		
-    		change.addCollectionChanges(propertyName, collChanges);
+    		((Change)change).addCollectionChanges(propertyName, collChanges);
     	}
     	else if (oldColl != null && newColl instanceof Collection<?>) {
     		Map<?, ?> oldSnapshot = (Map<?, ?>)oldColl;
@@ -223,7 +250,7 @@ public class HibernateDataChangePublishListener implements PostInsertEventListen
     		for (Object obj : removed)
     			collChanges[idx++] = new CollectionChange(-1, null, obj);
     		
-    		change.addCollectionChanges(propertyName, collChanges);
+    		((Change)change).addCollectionChanges(propertyName, collChanges);
     	}
     	else if (oldColl != null && newColl instanceof Map<?, ?>) {
     		Map<?, ?> oldSnapshot = (Map<?, ?>)oldColl;
@@ -244,12 +271,11 @@ public class HibernateDataChangePublishListener implements PostInsertEventListen
     		for (Entry<?, ?> me : removed)
     			collChanges[idx++] = new CollectionChange(-1, me.getKey(), me.getValue());
     		
-    		change.addCollectionChanges(propertyName, collChanges);
+    		((Change)change).addCollectionChanges(propertyName, collChanges);
     	}
     }
 
 	public void onFlushEntity(FlushEntityEvent event) throws HibernateException {
 		defaultFlushEntityEventListener.onFlushEntity(event);
-	}
-    
+	}    
 }

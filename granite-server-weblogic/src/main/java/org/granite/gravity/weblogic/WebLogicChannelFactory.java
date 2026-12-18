@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -22,14 +22,14 @@
 package org.granite.gravity.weblogic;
 
 import org.granite.gravity.AbstractChannelFactory;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 
 /**
  * @author Franck WOLFF
  */
 public class WebLogicChannelFactory extends AbstractChannelFactory<WebLogicChannel> {
 
-	public WebLogicChannelFactory(Gravity gravity) {
+	public WebLogicChannelFactory(GravityInternal gravity) {
 		super(gravity);
 	}
 

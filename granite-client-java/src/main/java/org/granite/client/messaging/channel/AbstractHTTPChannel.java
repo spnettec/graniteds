@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -25,6 +25,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.BlockingQueue;
@@ -35,6 +37,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.granite.client.messaging.AllInOneResponseListener;
 import org.granite.client.messaging.ResponseListener;
@@ -44,6 +48,7 @@ import org.granite.client.messaging.events.Event.Type;
 import org.granite.client.messaging.messages.MessageChain;
 import org.granite.client.messaging.messages.RequestMessage;
 import org.granite.client.messaging.messages.ResponseMessage;
+import org.granite.client.messaging.messages.requests.DisconnectMessage;
 import org.granite.client.messaging.messages.requests.LoginMessage;
 import org.granite.client.messaging.messages.requests.LogoutMessage;
 import org.granite.client.messaging.messages.requests.PingMessage;
@@ -62,15 +67,22 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 	
 	private static final Logger log = Logger.getLogger(AbstractHTTPChannel.class);
 	
-	private final BlockingQueue<AsyncToken> tokensQueue = new LinkedBlockingQueue<AsyncToken>();
+	private final BlockingQueue<AsyncToken> tokensQueue = new LinkedBlockingQueue<AsyncToken>();;
 	private final ConcurrentMap<String, AsyncToken> tokensMap = new ConcurrentHashMap<String, AsyncToken>();
-
+	private final AsyncToken stopToken = new AsyncToken(new DisconnectMessage());
+	private final AtomicBoolean stopped = new AtomicBoolean(true);
+	private AsyncToken disconnectToken = null;
+	
 	private Thread senderThread = null;
 	private Semaphore connections;
 	private Timer timer = null;
 	
-	protected volatile boolean pinged = false;
-	protected volatile boolean authenticated = false;
+	private List<ChannelStatusListener> statusListeners = new ArrayList<ChannelStatusListener>();
+	private volatile boolean pinged = false;
+	private volatile boolean authenticated = false;
+	private ReentrantLock authenticationLock = new ReentrantLock();
+	private volatile boolean authenticating = false;
+	private ReauthenticateCallback reauthenticateCallback = null; 
 	protected volatile int maxConcurrentRequests;
 	protected volatile long defaultTimeToLive = DEFAULT_TIME_TO_LIVE; // 1 mn.
 	
@@ -89,7 +101,15 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 
 	protected boolean schedule(TimerTask timerTask, long delay) {
 		if (timer != null) {
-			timer.schedule(timerTask, delay);
+			try {
+				timer.schedule(timerTask, delay);
+			}
+			catch (IllegalStateException e) {
+				log.error(e, "Timer has been cancelled, starting new timer");
+				timer = null;
+				timer = new Timer(id + "_timer", true);
+				timer.schedule(timerTask, delay);
+			}
 			return true;
 		}
 		return false;
@@ -106,6 +126,10 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 	public boolean isAuthenticated() {
 		return authenticated;
 	}
+	
+	public void setReauthenticateCallback(ReauthenticateCallback callback) {
+		this.reauthenticateCallback = callback;
+	}
 
 	public int getMaxConcurrentRequests() {
 		return maxConcurrentRequests;
@@ -118,28 +142,34 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 
 	@Override
 	public synchronized boolean start() {
-		if (senderThread == null) {
-			log.info("Starting channel %s...", id);
-			senderThread = new Thread(this);
-			try {
-				timer = new Timer(id + "_timer", true);
-				connections = new Semaphore(maxConcurrentRequests);
-				senderThread.start();
-				
-				transport.addStopListener(this);
-				
-				log.info("Channel %s started.", id);
+		if (senderThread != null)
+			return true;
+		
+		tokensQueue.clear();
+		tokensMap.clear();
+		disconnectToken = null;
+		stopped.set(false);
+		
+		log.info("Starting channel %s...", id);
+		senderThread = new Thread(this, id + "_sender");
+		try {
+			timer = new Timer(id + "_timer", true);
+			connections = new Semaphore(maxConcurrentRequests);
+			senderThread.start();
+			
+			transport.addStopListener(this);
+			
+			log.info("Channel %s started.", id);
+		}
+		catch (Exception e) {
+			if (timer != null) {
+				timer.cancel();
+				timer = null;
 			}
-			catch (Exception e) {
-				if (timer != null) {
-					timer.cancel();
-					timer = null;
-				}
-				connections = null;
-				senderThread = null;
-				log.error(e, "Channel %s failed to start.", id);
-				return false;
-			}
+			connections = null;
+			senderThread = null;
+			log.error(e, "Channel %s failed to start.", id);
+			return false;
 		}
 		return true;
 	}
@@ -151,75 +181,179 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 
 	@Override
 	public synchronized boolean stop() {
-		if (senderThread != null) {
-			log.info("Stopping channel %s...", id);
-			
-			if (timer != null) {
-				try {
-					timer.cancel();
-				}
-				catch (Exception e) {
-					log.error(e, "Channel %s timer failed to stop.", id);
-				}
-				finally {
-					timer = null;
-				}
+		if (senderThread == null)
+			return false;
+	
+		log.info("Stopping channel %s...", id);
+		
+		if (timer != null) {
+			try {
+				timer.cancel();
 			}
-			
-			connections = null;
-			
-			tokensMap.clear();
-			tokensQueue.clear();
-			
-			Thread thread = this.senderThread;
-			senderThread = null;
-			thread.interrupt();
-			
-			pinged = false;
-			clientId = null;
-			authenticated = false;
-			
-			return true;
+			catch (Exception e) {
+				log.error(e, "Channel %s timer failed to stop.", id);
+			}
+			finally {
+				timer = null;
+			}
 		}
-		return false;
+		
+        internalStop();
+		
+        log.debug("Interrupting thread %s", id);
+		
+		connections = null;
+		tokensMap.clear();
+		tokensQueue.clear();
+		disconnectToken = null;
+		
+		stopped.set(true);
+		tokensQueue.add(stopToken);
+        
+		Thread thread = this.senderThread;
+		senderThread = null;
+		thread.interrupt();
+		
+		pinged = false;
+		clientId = null;
+		setAuthenticated(false, null);
+		
+		return true;
 	}
 
+    protected void internalStop() {
+    }
+
+    
+    public void reauthenticate() throws ChannelException {
+		Credentials credentials = this.credentials;
+		if (credentials == null)
+			return;
+		
+		log.debug("Channel %s client %s reauthenticating", getId(), clientId);
+		ChannelException channelException = null;
+		try {
+			authenticationLock.lock();	// Avoid multiple simultaneous blocking login calls			
+			if (authenticating || authenticated)
+				return;
+			
+			try {
+				authenticating = true;
+				LoginMessage loginMessage = new LoginMessage(clientId, credentials);
+				ResponseMessage response = sendSimpleBlockingToken(loginMessage);
+				if (response instanceof ResultMessage)
+					setAuthenticated(true, response);
+				else if (response instanceof FaultMessage) {
+					FaultMessage fault = (FaultMessage)response;
+					channelException = new ChannelException(clientId, "Could not reauthenticate channel " + clientId + " , fault " + fault.getCode() + " " + fault.getDescription() + " " + fault.getDetails());
+				}
+				else
+					channelException = new ChannelException(clientId, "Could not reauthenticate channel " + clientId);
+			}
+			finally {
+				authenticating = false;
+			}
+		}
+		catch (Exception e) {
+			channelException = new ChannelException(clientId, "Could not reauthenticate channel " + clientId, e);
+		}
+		finally {
+			authenticationLock.unlock();
+		}
+		if (channelException != null)
+			throw channelException;
+    }
+    
+    protected LoginMessage authenticate(AsyncToken dependentToken) {
+		Credentials credentials = this.credentials;
+		if (credentials == null)
+			return null;
+		
+		LoginMessage loginMessage = new LoginMessage(clientId, credentials);
+		if (dependentToken != null) {
+			log.debug("Channel %s blocking authentication %s clientId %s", id, loginMessage.getId(), clientId);
+			try {
+				authenticationLock.lock();	// Avoid multiple simultaneous blocking login calls				
+				if (authenticating || authenticated)
+					return null;
+				
+				try {
+					authenticating = true;
+					ResultMessage result = sendBlockingToken(loginMessage, dependentToken);
+					if (result == null)
+						return loginMessage;
+					setAuthenticated(true, result);
+				}
+				finally {
+					authenticating = false;
+				}
+			}
+			finally {
+				authenticationLock.unlock();
+			}
+		}
+		else {
+			if (authenticating || authenticated)
+				return null;
+			
+			log.debug("Channel %s non blocking authentication %s clientId %s", id, loginMessage.getId(), clientId);
+			send(loginMessage);
+		}
+		return loginMessage;
+    }
+    
+    protected void executeReauthenticateCallback() throws ChannelException {
+		// Force reauthentication from the remoting channel before connecting if this channel is not able to authenticate itself (i.e. websockets)
+		if (transport.isAuthenticationAfterReconnectWithRemoting() && reauthenticateCallback != null) {
+			log.debug("Channel clientId %s force reauthentication with remoting channel", clientId);
+			reauthenticateCallback.reauthenticate();
+		}
+    }
+    
 	@Override
 	public void run() {
 
 		while (!Thread.interrupted()) {
 			try {
+				if (stopped.get())
+					break;
+				
 				AsyncToken token = tokensQueue.take();
+				if (token == stopToken)
+					break;
 				
 				if (token.isDone())
 					continue;
 
+				if (token.isDisconnectRequest()) {
+					sendToken(token);
+					continue;
+				}
+				
+				executeReauthenticateCallback();
+				
 				if (!pinged) {
-					ResultMessage result = sendBlockingToken(new PingMessage(clientId), token);
+                    PingMessage pingMessage = new PingMessage(clientId);
+                    log.debug("Channel %s send ping %s with clientId %s", id, pingMessage.getId(), clientId);
+					ResultMessage result = sendBlockingToken(pingMessage, token);
 					if (result == null)
 						continue;
 					clientId = result.getClientId();
+                    log.debug("Channel %s pinged clientId %s", id, clientId);
 					pinged = true;
 				}
-
-				if (!authenticated) {
-					Credentials credentials = this.credentials;
-					if (credentials != null) {
-						ResultMessage result = sendBlockingToken(new LoginMessage(clientId, credentials), token);
-						if (result == null)
-							continue;
-						authenticated = true;
-					}
-				}
 				
-				sendToken(token);
+				authenticate(token);
+				
+				if (!(token.getRequest() instanceof PingMessage))
+					sendToken(token);
 			}
 			catch (InterruptedException e) {
 				log.info("Channel %s stopped.", id);
 				break;
 			}
 			catch (Exception e) {
-				log.error(e, "Channel %s got an unexepected exception.", id);
+				log.error(e, "Channel %s got an unexpected exception.", id);
 			}
 		}
 	}
@@ -233,7 +367,7 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 		// Create the blocking token and schedule it with the dependent token timeout.
 		AsyncToken blockingToken = new AsyncToken(request);
 		try {
-			timer.schedule(blockingToken, blockingToken.getRequest().getRemainingTimeToLive());
+			schedule(blockingToken, blockingToken.getRequest().getRemainingTimeToLive());
 		}
 		catch (IllegalArgumentException e) {
 			dependentToken.dispatchTimeout(System.currentTimeMillis());
@@ -276,7 +410,7 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 				dependentToken.dispatchFault(faultMessage);
 			}
 			else
-				throw new RuntimeException("Unknow response message type: " + response);
+				throw new RuntimeException("Unknown response message type: " + response);
 			
 		}
 		catch (InterruptedException e) {
@@ -296,6 +430,44 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 		}
 		
 		return null;
+	}
+	
+	private ResponseMessage sendSimpleBlockingToken(RequestMessage request) throws Exception {
+		
+		request.setTimestamp(System.currentTimeMillis());
+		if (request.getTimeToLive() <= 0L)
+			request.setTimeToLive(defaultTimeToLive);
+		
+		// Create the blocking token and schedule it with the dependent token timeout.
+		AsyncToken blockingToken = new AsyncToken(request);
+		try {
+			schedule(blockingToken, blockingToken.getRequest().getRemainingTimeToLive());
+		}
+		catch (IllegalArgumentException e) {
+			return null;
+		}
+		catch (Exception e) {
+			return null;
+		}
+		
+		// Try to send the blocking token (can block if the connections semaphore can't be acquired
+		// immediately).
+		try {
+			if (!sendToken(blockingToken))
+				return null;
+		}
+		catch (Exception e) {
+			throw e;
+		}
+		
+		// Block until we get a server response (result or fault), a cancellation (unlikely), a timeout
+		// or any other execution exception.
+		try {
+			return blockingToken.get();			
+		}
+		catch (Exception e) {
+			throw e;
+		}
 	}
 	
 	private boolean sendToken(final AsyncToken token) {
@@ -319,10 +491,18 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 			// Make sure we have set a clientId (can be null for ping message).
 			token.getRequest().setClientId(clientId);
 			
-		    // Add the token to active tokens map.
-		    if (tokensMap.putIfAbsent(token.getId(), token) != null)
-				throw new RuntimeException("MessageId isn't unique: " + token.getId());
-
+			if (token.getRequest() instanceof DisconnectMessage) {
+				// Store disconnect token
+				disconnectToken = token;
+			}
+			else {
+			    // Add the token to active tokens map.
+			    if (tokensMap.putIfAbsent(token.getId(), token) != null)
+					throw new RuntimeException("MessageId isn't unique: " + token.getId());
+			}
+			
+			log.debug("Channel %s send %s message id %s", clientId, token.getRequest().getType().name(), token.getRequest().getId());
+			
 	    	// Actually send the message content.
 		    TransportFuture transportFuture = transport.send(this, createTransportMessage(token));
 		    
@@ -346,7 +526,7 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 			return false;
 		}
 		finally {
-			if (releaseConnections)
+			if (releaseConnections && connections != null)
 				connections.release();
 		}
 	}
@@ -372,7 +552,8 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 			request.setTimeToLive(defaultTimeToLive);
 		
 		try {
-			timer.schedule(token, request.getRemainingTimeToLive());
+			log.debug("Client %s schedule request %s", clientId, request.getId());
+			schedule(token, request.getRemainingTimeToLive());
 			tokensQueue.add(token);
 		}
 		catch (Exception e) {
@@ -391,73 +572,104 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 
     @Override
     public ResponseMessageFuture logout(boolean sendLogout, ResponseListener... listeners) {
-        credentials = null;
-        authenticated = false;
+		log.info("Logging out channel %s", clientId);
+		
+		clearCredentials();
+        setAuthenticated(false, null);
         if (sendLogout)
             return send(new LogoutMessage(), listeners);
         return null;
     }
 
 	@Override
-	public void onMessage(InputStream is) {
+	public void onMessage(TransportMessage message, InputStream is) {
 		try {
-			ResponseMessage response = decodeResponse(is);
+			ResponseMessage response = decodeResponse(is);			
+			if (response == null)
+				return;
 			
-			if (response != null) {
-				
-				AsyncToken token = tokensMap.remove(response.getCorrelationId());
-				if (token == null) {
-					log.warn("Unknown correlation id: %s", response.getCorrelationId());
-					return;
-				}
-				
-				switch (response.getType()) {
-					case RESULT:
-						token.dispatchResult((ResultMessage)response);
-						break;
-					case FAULT:
-					    FaultMessage faultMessage = (FaultMessage)response;
-					    if (isAuthenticated() && faultMessage.getCode() == FaultMessage.Code.NOT_LOGGED_IN || faultMessage.getCode() == FaultMessage.Code.SESSION_EXPIRED) {
-					        authenticated = false;
-					        credentials = null;
-					    }
-					    
-						token.dispatchFault((FaultMessage)response);
-						break;
-					default:
-						token.dispatchFailure(new RuntimeException("Unknown message type: " + response));
-						break;
-				}
-				
-				if (timer != null)
-					timer.purge();	// Must purge to cleanup timer references to AsyncToken
+			if (response.getCorrelationId() == null || response.isProcessed())
+				return;
+			
+			AsyncToken token = tokensMap.remove(response.getCorrelationId());
+			if (token == null) {
+				log.warn("Unknown correlation id: %s", response.getCorrelationId());
+				return;
+			}
+			
+			switch (response.getType()) {
+				case RESULT:
+					token.dispatchResult((ResultMessage)response);
+					break;
+				case FAULT:
+					token.dispatchFault((FaultMessage)response);
+					break;
+				default:
+					token.dispatchFailure(new RuntimeException("Unknown message type: " + response));
+					break;
 			}
 		}
 		catch (Exception e) {
 			log.error(e, "Could not deserialize or dispatch incoming messages");
-		}
-	}
-
-	@Override
-	public void onError(TransportMessage message, Exception e) {
-		if (message != null) {
-			AsyncToken token = tokensMap.remove(message.getId());
-			if (token != null) {
+			
+			AsyncToken token = message != null ? tokensMap.remove(message.getId()) : null;
+			if (token != null)
 				token.dispatchFailure(e);
-				if (timer != null)
-					timer.purge();	// Must purge to cleanup timer references to AsyncToken
-			}
 		}
-	}
-
-	@Override
-	public void onCancelled(TransportMessage message) {
-		AsyncToken token = tokensMap.remove(message.getId());
-		if (token != null) {
-			token.dispatchCancelled();
+		finally {
 			if (timer != null)
 				timer.purge();	// Must purge to cleanup timer references to AsyncToken
 		}
+	}
+	
+	@Override
+	public void onDisconnect() {
+		log.info("Disconnecting channel %s", clientId);
+		
+		tokensMap.clear();
+		tokensQueue.clear();
+		
+		if (timer != null)
+			timer.purge();	// Must purge to cleanup timer references to AsyncToken
+		
+		if (disconnectToken != null) {
+			// Handle "hard" disconnect
+			ResultMessage resultMessage = new ResultMessage(clientId, disconnectToken.getRequest().getId(), true);
+			disconnectToken.dispatchResult(resultMessage);
+			disconnectToken = null;
+		}
+		
+		clientId = null;
+		pinged = false;
+		authenticating = false;
+		authenticated = false;
+	}
+	
+	@Override
+	public void onError(TransportMessage message, Exception e) {
+		if (message == null)
+			return;
+		
+		AsyncToken token = tokensMap.remove(message.getId());
+		if (token == null)
+			return;
+		
+		token.dispatchFailure(e);
+		
+		if (timer != null)
+			timer.purge();	// Must purge to cleanup timer references to AsyncToken
+	}
+	
+	@Override
+	public void onCancelled(TransportMessage message) {
+		AsyncToken token = tokensMap.remove(message.getId());
+		if (token == null)
+			return;
+		
+		token.dispatchCancelled();
+		
+		if (timer != null)
+			timer.purge();	// Must purge to cleanup timer references to AsyncToken
 	}
 	
 	private static class ChannelResponseListener extends AllInOneResponseListener {
@@ -495,8 +707,98 @@ public abstract class AbstractHTTPChannel extends AbstractChannel<Transport> imp
 				}
 			}
 			finally {
-				connections.release();
+				if (connections != null)
+					connections.release();
 			}
 		}
-	} 
+	}
+	
+	
+	public void addListener(ChannelStatusListener listener) {
+		statusListeners.add(listener);
+	}
+	
+	public void removeListener(ChannelStatusListener listener) {
+		statusListeners.remove(listener);
+	}
+	
+	protected void setPinged(boolean pinged) {
+		if (this.pinged == pinged)
+			return;
+		this.pinged = pinged;
+		for (ChannelStatusListener listener : statusListeners)
+			listener.pingedChanged(this, pinged);
+	}
+	
+	protected void setAuthenticated(boolean authenticated, ResponseMessage response) {
+		if (!this.authenticating && this.authenticated == authenticated)
+			return;
+		
+		log.debug("Channel %s authentication changed clientId %s (%s)", id,  clientId, String.valueOf(authenticated));
+		this.authenticating = false;
+		this.authenticated = authenticated;
+		for (ChannelStatusListener listener : statusListeners)
+			listener.authenticatedChanged(this, authenticated, response);
+		
+		postSetAuthenticated(authenticated, response);
+	}
+	
+	protected void postSetAuthenticated(boolean authenticated, ResponseMessage response) {		
+	}
+	
+	public void clearCredentials() {
+        this.credentials = null;
+		for (ChannelStatusListener listener : statusListeners)
+			listener.credentialsCleared(this);
+	}
+	
+	protected void dispatchFault(FaultMessage faultMessage) {
+		for (ChannelStatusListener listener : statusListeners)
+			listener.fault(this, faultMessage);
+	}
+	
+	public void bindStatus(ChannelStatusNotifier notifier) {
+		notifier.addListener(statusListener);
+	}
+	
+	public void unbindStatus(ChannelStatusNotifier notifier) {
+		notifier.removeListener(statusListener);
+	}	
+	
+	private ChannelStatusListener statusListener = new ChannelStatusListener() {
+		
+		@Override
+		public void fault(Channel channel, FaultMessage faultMessage) {
+		}
+
+		@Override
+		public void pingedChanged(Channel channel, boolean pinged) {
+			if (channel == AbstractHTTPChannel.this)
+				return;
+			log.debug("Channel %s pinged changed %s", channel.getClientId(), pinged);
+			AbstractHTTPChannel.this.pinged = pinged;
+		}
+		
+		@Override
+		public void authenticatedChanged(Channel channel, boolean authenticated, ResponseMessage response) {
+			if (channel == AbstractHTTPChannel.this)
+				return;
+			
+			log.debug("Channel %s authenticated changed %s", channel.getClientId(), authenticated);
+			boolean wasAuthenticated = AbstractHTTPChannel.this.authenticated; 
+			AbstractHTTPChannel.this.authenticating = false;
+			AbstractHTTPChannel.this.authenticated = authenticated;
+			
+			if (authenticated != wasAuthenticated)
+				AbstractHTTPChannel.this.postSetAuthenticated(authenticated, response);
+		}		
+		
+		@Override
+		public void credentialsCleared(Channel channel) {
+			if (channel == AbstractHTTPChannel.this)
+				return;
+			log.debug("Channel %s credentials cleared", channel.getClientId());
+			AbstractHTTPChannel.this.credentials = null;
+		}
+	};
 }

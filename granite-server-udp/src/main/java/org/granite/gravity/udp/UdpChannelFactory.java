@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -36,7 +36,7 @@ package org.granite.gravity.udp;
 
 import java.net.InetSocketAddress;
 
-import org.granite.gravity.AbstractChannel;
+import org.granite.gravity.GravityInternal;
 
 /**
  * @author Franck WOLFF
@@ -46,5 +46,5 @@ public interface UdpChannelFactory {
 	void start();
 	void stop();
 
-	UdpChannel newUdpChannel(AbstractChannel gravityChannel, InetSocketAddress address);
+	UdpChannel newUdpChannel(GravityInternal gravity, InetSocketAddress address);
 }

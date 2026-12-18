@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -26,6 +26,7 @@ import java.util.Map.Entry;
 
 import org.granite.clustering.DistributedData;
 import org.granite.clustering.DistributedDataFactory;
+import org.granite.config.GraniteConfig;
 import org.granite.context.GraniteContext;
 import org.granite.gravity.Channel;
 import org.granite.gravity.Gravity;
@@ -62,10 +63,12 @@ public class DefaultDataDispatcher extends AbstractDataDispatcher {
 		if (gravity == null && (graniteContext == null || !(graniteContext instanceof ServletGraniteContext)))
 			return;
 
-		DistributedDataFactory distributedDataFactory = gravity != null
-                ? gravity.getGraniteConfig().getDistributedDataFactory()
-                : graniteContext.getGraniteConfig().getDistributedDataFactory();
-		DistributedData gdd = distributedDataFactory.getInstance();
+		DistributedData gdd = null;
+		if (gravity != null && gravity.isStarted())
+			gdd = gravity.getGraniteConfig().getDistributedDataFactory().getInstance();
+		else if (graniteContext != null && graniteContext.getGraniteConfig() != null)
+			gdd = ((GraniteConfig)graniteContext.getGraniteConfig()).getDistributedDataFactory().getInstance();
+		
 		if (gdd != null) {
 			this.gravity = GravityManager.getGravity(((ServletGraniteContext)graniteContext).getServletContext());
 			
@@ -79,9 +82,9 @@ public class DefaultDataDispatcher extends AbstractDataDispatcher {
 			sessionId = graniteContext.getSessionId();
 		}
 		else {
-            if (gravity == null)
+            if (gravity == null && graniteContext instanceof ServletGraniteContext)
                 gravity = GravityManager.getGravity(((ServletGraniteContext)graniteContext).getServletContext());
-
+            
 			if (gravity == null) {
 				log.debug("Gravity not defined, data dispatch disabled");
 				return;
@@ -97,7 +100,7 @@ public class DefaultDataDispatcher extends AbstractDataDispatcher {
 	
 	@Override
 	protected void changeDataSelector(String dataSelector) {
-		DistributedDataFactory distributedDataFactory = GraniteContext.getCurrentInstance().getGraniteConfig().getDistributedDataFactory();		
+		DistributedDataFactory distributedDataFactory = ((GraniteConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getDistributedDataFactory();		
 		DistributedData gdd = distributedDataFactory.getInstance();
 		if (gdd != null) {
 			String clientId = gdd.getDestinationClientId(topicName);
@@ -113,7 +116,7 @@ public class DefaultDataDispatcher extends AbstractDataDispatcher {
 				
 				message.setHeader(CommandMessage.SELECTOR_HEADER, dataSelector);
 				
-				gravity.handleMessage(null, message, true);
+				gravity.handleMessage(message, true);
 				
 				log.debug("Topic %s data selector changed: %s", topicName, dataSelector);
 			}
@@ -121,16 +124,16 @@ public class DefaultDataDispatcher extends AbstractDataDispatcher {
 	}
 	
 	@Override
-	public void publishUpdate(Map<String, String> params, Object body) {
+	public void publishUpdate(Map<String, Object> params, Object body) {
 		AsyncMessage message = new AsyncMessage();
 		message.setDestination(topicName);
-		for (Entry<String, String> hh : params.entrySet())
+		for (Entry<String, Object> hh : params.entrySet())
 			message.setHeader(hh.getKey(), hh.getValue());
 		message.setBody(body);
 		
 		Message resultMessage = null;
 		if (clientId != null) {
-			Channel channel = gravity.getChannel(null, clientId);
+			Channel channel = gravity.findChannelByClientId(clientId);
 			message.setClientId(clientId);
 			resultMessage = gravity.publishMessage(channel, message);
 		}

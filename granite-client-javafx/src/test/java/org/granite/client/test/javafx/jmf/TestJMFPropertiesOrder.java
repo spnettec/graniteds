@@ -1,42 +1,30 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
- *                               ***
+ *   Granite Data Services is free software; you can redistribute it and/or
+ *   modify it under the terms of the GNU Lesser General Public
+ *   License as published by the Free Software Foundation; either
+ *   version 2.1 of the License, or (at your option) any later version.
  *
- *   Community License: GPL 3.0
+ *   Granite Data Services is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+ *   General Public License for more details.
  *
- *   This file is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published
- *   by the Free Software Foundation, either version 3 of the License,
- *   or (at your option) any later version.
- *
- *   This file is distributed in the hope that it will be useful, but
- *   WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with this program. If not, see <http://www.gnu.org/licenses/>.
- *
- *                               ***
- *
- *   Available Commercial License: GraniteDS SLA 1.0
- *
- *   This is the appropriate option if you are creating proprietary
- *   applications and you are not prepared to distribute and share the
- *   source code of your application under the GPL v3 license.
- *
- *   Please visit http://www.granitedataservices.com/license for more
- *   details.
+ *   You should have received a copy of the GNU Lesser General Public
+ *   License along with this library; if not, write to the Free Software
+ *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
+ *   USA, or see <http://www.gnu.org/licenses/>.
  */
 package org.granite.client.test.javafx.jmf;
 
 import java.io.IOException;
 import java.io.PrintStream;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.List;
 
 import org.granite.client.messaging.ClientAliasRegistry;
@@ -121,6 +109,39 @@ public class TestJMFPropertiesOrder {
 		Assert.assertEquals(((ClientConcretePersistableChild)clientEntity).getId(), ((ConcretePersistableChild)serverEntity).getId());
 		Assert.assertEquals(((ClientConcretePersistableChild)clientEntity).getA(), ((ConcretePersistableChild)serverEntity).getA());
 		Assert.assertEquals(((ClientConcretePersistableChild)clientEntity).getZ(), ((ConcretePersistableChild)serverEntity).getZ());
+	}
+
+	@Test
+	public void testEntityPropertiesOrder() throws ClassNotFoundException, IOException {
+		
+		clientAliasRegistry.registerAlias(ClientConcreteEntity.class);
+
+		ConcreteEntity entity = new ConcreteEntity();
+		entity.setId(12L);
+		entity.setCreateDate(new Date());
+		entity.setCreateUser("John");
+		entity.setBla("3247932");
+		entity.setCla("eiwuryti");
+		
+		Object clientEntity = serializeAndDeserializeServerToClient(entity, true);
+		Assert.assertTrue(clientEntity instanceof ClientConcreteEntity);
+		Assert.assertEquals(entity.getId(), ((ClientConcreteEntity)clientEntity).getId());
+		Assert.assertEquals(entity.getUid(), ((ClientConcreteEntity)clientEntity).getUid());
+		Assert.assertEquals(entity.getVersion(), ((ClientConcreteEntity)clientEntity).getVersion());
+		Assert.assertEquals(entity.getCreateDate(), ((ClientConcreteEntity)clientEntity).getCreateDate());
+		Assert.assertEquals(entity.getCreateUser(), ((ClientConcreteEntity)clientEntity).getCreateUser());
+		Assert.assertEquals(entity.getBla(), ((ClientConcreteEntity)clientEntity).getBla());
+		Assert.assertEquals(entity.getCla(), ((ClientConcreteEntity)clientEntity).getCla());
+		
+		Object serverEntity = serializeAndDeserializeClientToServer(clientEntity, true);
+		Assert.assertTrue(serverEntity instanceof ConcreteEntity);
+		Assert.assertEquals(((ClientConcreteEntity)clientEntity).getId(), ((ConcreteEntity)serverEntity).getId());
+		Assert.assertEquals(((ClientConcreteEntity)clientEntity).getUid(), ((ConcreteEntity)serverEntity).getUid());
+		Assert.assertEquals(((ClientConcreteEntity)clientEntity).getVersion(), ((ConcreteEntity)serverEntity).getVersion());
+		Assert.assertEquals(((ClientConcreteEntity)clientEntity).getCreateDate(), ((ConcreteEntity)serverEntity).getCreateDate());
+		Assert.assertEquals(((ClientConcreteEntity)clientEntity).getCreateUser(), ((ConcreteEntity)serverEntity).getCreateUser());
+		Assert.assertEquals(((ClientConcreteEntity)clientEntity).getBla(), ((ConcreteEntity)serverEntity).getBla());
+		Assert.assertEquals(((ClientConcreteEntity)clientEntity).getCla(), ((ConcreteEntity)serverEntity).getCla());
 	}
 //	
 //	private Object serializeAndDeserializeServerToServer(Object obj, boolean dump) throws ClassNotFoundException, IOException {

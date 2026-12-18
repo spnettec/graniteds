@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -38,7 +38,6 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -48,13 +47,13 @@ import java.util.Map.Entry;
 import java.util.Set;
 
 import org.granite.client.persistence.collection.PersistentCollection;
-import org.granite.client.tide.PropertyHolder;
 import org.granite.client.tide.data.Value;
 import org.granite.client.tide.data.spi.DataManager;
 import org.granite.client.tide.data.spi.DataManager.ChangeKind;
 import org.granite.client.tide.data.spi.DirtyCheckContext;
 import org.granite.client.tide.data.spi.MergeContext;
 import org.granite.client.tide.data.spi.Wrapper;
+import org.granite.client.util.PropertyHolder;
 import org.granite.client.util.WeakIdentityHashMap;
 import org.granite.logging.Logger;
 
@@ -63,7 +62,7 @@ import org.granite.logging.Logger;
  */
 public class DirtyCheckContextImpl implements DirtyCheckContext {
     
-    private static Logger log = Logger.getLogger("org.granite.client.tide.data.DirtyCheckContextImpl");
+    private static Logger log = Logger.getLogger(DirtyCheckContextImpl.class);
     
     private DataManager dataManager;
     private int dirtyCount = 0;
@@ -96,7 +95,11 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
             dataManager.notifyEntityDirtyChange(entity, oldDirtyEntity, newDirtyEntity);
         return newDirtyEntity;
     }
-    
+
+    public Map<Object, Map<String, Object>> getSavedProperties() {
+        return savedProperties;
+    }
+
     public Map<String, Object> getSavedProperties(Object entity) {
         return savedProperties.get(entity);
     }
@@ -117,7 +120,8 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
 	}
 	
 	public void addUnsaved(Object entity) {
-		unsavedEntities.put(entity, true);
+		if (dataManager.isInitialized(entity))
+			unsavedEntities.put(entity, true);
 	}
     
     public void clear(boolean notify) {
@@ -194,7 +198,7 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
                     break;
                 }
             }
-            else if ((val instanceof Collection<?> || val instanceof Map<?, ?>)) {
+            else if (val instanceof Collection<?> || val instanceof Map<?, ?>) {
                 if (!dataManager.isInitialized(val))
                     continue;
 
@@ -219,6 +223,9 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
 	}
 	
 	private boolean isEntityDeepChanged(Object entity, Object embedded, IdentityHashMap<Object, Boolean> cache) {
+		if (entity == null)
+			return false;
+		
 		if (cache == null)
 			cache = new IdentityHashMap<Object, Boolean>();
 		if (cache.containsKey(entity))
@@ -234,11 +241,11 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
             embedded = entity;
 
         Map<String, Object> save = savedProperties.get(entity);
-
+        
         for (String p : pval.keySet()) {
             Object val = pval.get(p);
             Object saveval = save != null ? save.get(p) : null;
-
+            
             if (save != null && ((val != null && (ObjectUtil.isSimple(val) || val instanceof byte[]))
                     || (saveval != null && (ObjectUtil.isSimple(saveval) || saveval instanceof byte[])))) {
                 return true;
@@ -248,17 +255,17 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
                     return true;
                 }
             }
-            else if (save != null && (isEntity(val) || isEntity(saveval))) {
-                if (saveval != null && val != save.get(p))
+            else if (isEntity(val) || isEntity(saveval)) {
+                if (save != null && val != saveval)
                     return true;
-
+                
                 if (isEntityDeepChanged(val, null, cache))
                     return true;
             }
             else if (val instanceof Collection<?> || val instanceof Map<?, ?>) {
                  if (!dataManager.isInitialized(val))
                      continue;
-
+                 
                  @SuppressWarnings("unchecked")
                  List<Change> savedArray = (List<Change>)saveval;
                  if (savedArray != null && !savedArray.isEmpty())
@@ -291,9 +298,9 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
 
 
     private boolean isSame(Object val1, Object val2) {
-        if (val1 == null && isEmpty(val2))
+        if (val1 == null && ObjectUtil.isEmpty(val2))
             return true;
-        else if (val2 == null && isEmpty(val1))
+        else if (val2 == null && ObjectUtil.isEmpty(val1))
             return true;
         else if (ObjectUtil.isSimple(val1) && ObjectUtil.isSimple(val2))
             return val1.equals(val2);
@@ -352,9 +359,9 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
     }
     
     private boolean isSameExt(Object val1, Object val2) {
-        if (val1 == null && isEmpty(val2))
+        if (val1 == null && ObjectUtil.isEmpty(val2))
             return true;
-        else if (val2 == null && isEmpty(val1))
+        else if (val2 == null && ObjectUtil.isEmpty(val1))
             return true;
         else if (ObjectUtil.isSimple(val1) && ObjectUtil.isSimple(val2))
             return val1.equals(val2);
@@ -372,8 +379,8 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
             return true;
         }
         else if (val1 instanceof Set<?> && val2 instanceof Set<?>) {
-			if ((val1 instanceof PersistentCollection && !((PersistentCollection)val1).wasInitialized()) 
-					|| (val2 instanceof PersistentCollection && !((PersistentCollection)val2).wasInitialized()))
+			if ((val1 instanceof PersistentCollection && !((PersistentCollection<?>)val1).wasInitialized()) 
+					|| (val2 instanceof PersistentCollection && !((PersistentCollection<?>)val2).wasInitialized()))
 				return false;
             Collection<?> coll1 = (Collection<?>)val1;
             Collection<?> coll2 = (Collection<?>)val2;
@@ -404,8 +411,8 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
             return true;
         }
         else if (val1 instanceof List<?> && val2 instanceof List<?>) {
-			if ((val1 instanceof PersistentCollection && !((PersistentCollection)val1).wasInitialized()) 
-					|| (val2 instanceof PersistentCollection && !((PersistentCollection)val2).wasInitialized()))
+			if ((val1 instanceof PersistentCollection && !((PersistentCollection<?>)val1).wasInitialized()) 
+					|| (val2 instanceof PersistentCollection && !((PersistentCollection<?>)val2).wasInitialized()))
 				return false;
             List<?> list1 = (List<?>)val1;
             List<?> list2 = (List<?>)val2;
@@ -418,8 +425,8 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
             return true;
         }
         else if (val1 instanceof Collection<?> && val2 instanceof Collection<?>) {
-            if ((val1 instanceof PersistentCollection && !((PersistentCollection)val1).wasInitialized()) 
-                    || (val2 instanceof PersistentCollection && !((PersistentCollection)val2).wasInitialized()))
+            if ((val1 instanceof PersistentCollection && !((PersistentCollection<?>)val1).wasInitialized()) 
+                    || (val2 instanceof PersistentCollection && !((PersistentCollection<?>)val2).wasInitialized()))
                 return false;
             Collection<?> coll1 = (Collection<?>)val1;
             Collection<?> coll2 = (Collection<?>)val2;
@@ -450,8 +457,8 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
             return true;
         }
         else if (val1 instanceof Map<?, ?> && val2 instanceof Map<?, ?>) {
-			if ((val1 instanceof PersistentCollection && !((PersistentCollection)val1).wasInitialized()) 
-					|| (val2 instanceof PersistentCollection && !((PersistentCollection)val2).wasInitialized()))
+			if ((val1 instanceof PersistentCollection && !((PersistentCollection<?>)val1).wasInitialized()) 
+					|| (val2 instanceof PersistentCollection && !((PersistentCollection<?>)val2).wasInitialized()))
 				return false;
             Map<?, ?> map1 = (Map<?, ?>)val1;
             Map<?, ?> map2 = (Map<?, ?>)val2;
@@ -801,8 +808,8 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
 			if (propName.equals(versionPropertyName) || propName.equals("dirty"))
 				continue;
 			
-//			if (!source.hasOwnProperty(propName))
-//				continue;
+			if (!dataManager.hasProperty(source, propName))
+				continue;
 			
 			Object localValue = pval.get(propName);
 			if (localValue instanceof PropertyHolder)
@@ -819,13 +826,14 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
 				save.put(propName, sourceValue);
 			}
 			else if (isEntity(sourceValue)) {
-				save.put(propName, mergeContext.getFromCache(sourceValue));
+				if (dataManager.isInitialized(sourceValue))
+					save.put(propName, mergeContext.getFromCache(sourceValue));
 			}
-			else if (sourceValue instanceof Collection<?> && !(sourceValue instanceof PersistentCollection && !((PersistentCollection)sourceValue).wasInitialized())) {
+			else if (sourceValue instanceof Collection<?> && !(sourceValue instanceof PersistentCollection && !((PersistentCollection<?>)sourceValue).wasInitialized())) {
 				List<Object> snapshot = new ArrayList<Object>((Collection<?>)sourceValue);
 				save.put(propName, snapshot);
 			}
-			else if (sourceValue instanceof Map<?, ?> && !(sourceValue instanceof PersistentCollection && !((PersistentCollection)sourceValue).wasInitialized())) {
+			else if (sourceValue instanceof Map<?, ?> && !(sourceValue instanceof PersistentCollection && !((PersistentCollection<?>)sourceValue).wasInitialized())) {
 				Map<?, ?> map = (Map<?, ?>)sourceValue;
 				List<Object[]> snapshot = new ArrayList<Object[]>(map.size());
 				for (Entry<?, ?> entry : map.entrySet())
@@ -883,6 +891,9 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
 				
 				Object value = dataManager.getPropertyValue(object, p);
 				if (value instanceof Collection<?>) {
+					if (value instanceof PersistentCollection && !((PersistentCollection<?>)value).wasInitialized())
+						continue;
+					
 					@SuppressWarnings("unchecked")
 					List<Object> snapshot = (List<Object>)sn;
 					Collection<?> coll = (Collection<?>)value;
@@ -925,6 +936,9 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
 						ip.remove();
 				}
 				else if (value instanceof Map<?, ?>) {
+					if (value instanceof PersistentCollection && !((PersistentCollection<?>)value).wasInitialized())
+						continue;
+					
 					@SuppressWarnings("unchecked")
 					List<Object[]> snapshot = (List<Object[]>)sn;
 					Map<?, ?> map = (Map<?, ?>)value;
@@ -1008,7 +1022,10 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
         for (String p : pval.keySet()) {
             Object val = pval.get(p);
             
-            if (val instanceof Collection<?> && dataManager.isInitialized(val)) {
+            if (val instanceof Collection<?>) {
+            	if (!dataManager.isInitialized(val))
+            		continue;
+            	
                 Collection<Object> coll = (Collection<Object>)val;
                 List<Object> savedArray = save != null ? (List<Object>)save.get(p) : null;
                 
@@ -1030,7 +1047,10 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
                         resetEntity(mergeContext, o, o, cache);
                 }
             }
-            else if (val instanceof Map<?, ?> && dataManager.isInitialized(val)) {
+            else if (val instanceof Map<?, ?>) {
+            	if (!dataManager.isInitialized(val))
+            		continue;
+            	
                 Map<Object, Object> map = (Map<Object, Object>)val;
                 List<Object[]> savedArray = save != null ? (List<Object[]>)save.get(p) : null;
                 
@@ -1102,30 +1122,7 @@ public class DirtyCheckContextImpl implements DirtyCheckContext {
         if (dirtyCount > 0)
             log.error("Incomplete reset of context, could be a bug");
     }
-    
-    
-    /**
-     *  Check if a value is empty
-     *
-     *	@param val value
-     *  @return value is empty
-     */ 
-    public boolean isEmpty(Object val) {
-        if (val == null)
-            return true;
-        else if (val instanceof String)
-            return val.equals("");
-        else if (val.getClass().isArray())
-            return Array.getLength(val) == 0;
-        else if (val instanceof Date)
-            return ((Date)val).getTime() == 0L;
-        else if (val instanceof Collection<?>)
-            return ((Collection<?>)val).size() == 0;
-        else if (val instanceof Map<?, ?>)
-            return ((Map<?, ?>)val).size() == 0;
-        return false; 
-    }
-    
+        
 
     public static class Change {
         

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,27 +21,31 @@
  */
 package org.granite.test.container.jetty8;
 
+import java.io.File;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import org.eclipse.jetty.security.HashLoginService;
 import org.eclipse.jetty.server.Connector;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.handler.HandlerCollection;
 import org.eclipse.jetty.server.nio.SelectChannelConnector;
 import org.eclipse.jetty.server.session.HashSessionManager;
 import org.eclipse.jetty.server.session.SessionHandler;
+import org.eclipse.jetty.util.security.Credential;
 import org.eclipse.jetty.webapp.WebAppContext;
-import org.granite.test.container.Utils;
 import org.granite.test.container.EmbeddedContainer;
+import org.granite.test.container.Utils;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.jboss.shrinkwrap.jetty_7.api.ShrinkWrapWebAppContext;
-
-import java.io.File;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Created by william on 30/09/13.
  */
 public class EmbeddedJetty8 implements Runnable, EmbeddedContainer {
 
+    private WebArchive war;
+    private boolean persistSessions;
     private Server jetty;
     private WebAppContext webAppContext;
     private Thread serverThread;
@@ -55,10 +59,6 @@ public class EmbeddedJetty8 implements Runnable, EmbeddedContainer {
         "org.eclipse.jetty.annotations.AnnotationConfiguration"
     };
 
-    public EmbeddedJetty8(WebArchive war) throws Exception {
-        this(war, false);
-    }
-
     public EmbeddedJetty8(WebArchive war, boolean persistSessions) throws Exception {
         jetty = new Server();
         Connector connector = new SelectChannelConnector();
@@ -67,6 +67,9 @@ public class EmbeddedJetty8 implements Runnable, EmbeddedContainer {
         jetty.setConnectors(new Connector[]{connector});
         jetty.setHandler(new HandlerCollection(true));
 
+        this.war = war;
+        war.addAsLibraries(new File("granite-server-core/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
+        war.addAsLibraries(new File("granite-server-servlet3/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
         war.addAsLibraries(new File("granite-server-jetty8/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
         // Not sure why these libs muse be added as they are already in the classpath
         war.addAsLibrary(Utils.findJarContainingResource("META-INF/maven/org.eclipse.jetty/jetty-websocket/pom.xml"));
@@ -75,19 +78,7 @@ public class EmbeddedJetty8 implements Runnable, EmbeddedContainer {
         war.addAsLibrary(Utils.findJarContainingResource("META-INF/maven/org.eclipse.jetty/jetty-plus/pom.xml"));
         war.addAsLibrary(Utils.findJarContainingResource("META-INF/maven/org.eclipse.jetty/jetty-annotations/pom.xml"));
         war.setWebXML(new File("granite-server-jetty8/src/test/resources/web-websocket.xml"));
-
-        webAppContext = war.as(ShrinkWrapWebAppContext.class);
-        webAppContext.setExtractWAR(true);
-        webAppContext.setParentLoaderPriority(true);
-        webAppContext.setContextPath("/" + war.getName().substring(0, war.getName().lastIndexOf(".")));
-        webAppContext.setConfigurationClasses(CONFIGURATION_CLASSES);
-        if (persistSessions) {
-            HashSessionManager sessionManager = new HashSessionManager();
-            sessionManager.setStoreDirectory(new File("granite-server-jetty8/build/tmp/jetty/sessions"));
-            sessionManager.setLazyLoad(false);
-            webAppContext.setSessionHandler(new SessionHandler(sessionManager));
-        }
-        ((HandlerCollection)jetty.getHandler()).addHandler(webAppContext);
+        this.persistSessions = persistSessions;
     }
 
     private CountDownLatch waitForStart = new CountDownLatch(1);
@@ -95,6 +86,21 @@ public class EmbeddedJetty8 implements Runnable, EmbeddedContainer {
     public void run() {
         try {
             jetty.start();
+            webAppContext = war.as(ShrinkWrapWebAppContext.class);
+            webAppContext.setExtractWAR(true);
+            webAppContext.setParentLoaderPriority(true);
+            webAppContext.setContextPath("/" + war.getName().substring(0, war.getName().lastIndexOf(".")));
+            webAppContext.setConfigurationClasses(CONFIGURATION_CLASSES);
+            if (persistSessions) {
+                HashSessionManager sessionManager = new HashSessionManager();
+                sessionManager.setStoreDirectory(new File("granite-server-jetty8/build/tmp/jetty/sessions"));
+                sessionManager.setLazyLoad(false);
+                webAppContext.setSessionHandler(new SessionHandler(sessionManager));
+            }
+            HashLoginService loginService = new HashLoginService();
+            loginService.putUser("user", Credential.getCredential("user00"), new String[] { "user" });
+            webAppContext.getSecurityHandler().setLoginService(loginService);
+            ((HandlerCollection)jetty.getHandler()).addHandler(webAppContext);
             webAppContext.start();
 
             waitForStart.countDown();

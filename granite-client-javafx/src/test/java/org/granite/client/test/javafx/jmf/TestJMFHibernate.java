@@ -1,42 +1,30 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
- *                               ***
+ *   Granite Data Services is free software; you can redistribute it and/or
+ *   modify it under the terms of the GNU Lesser General Public
+ *   License as published by the Free Software Foundation; either
+ *   version 2.1 of the License, or (at your option) any later version.
  *
- *   Community License: GPL 3.0
+ *   Granite Data Services is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+ *   General Public License for more details.
  *
- *   This file is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published
- *   by the Free Software Foundation, either version 3 of the License,
- *   or (at your option) any later version.
- *
- *   This file is distributed in the hope that it will be useful, but
- *   WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with this program. If not, see <http://www.gnu.org/licenses/>.
- *
- *                               ***
- *
- *   Available Commercial License: GraniteDS SLA 1.0
- *
- *   This is the appropriate option if you are creating proprietary
- *   applications and you are not prepared to distribute and share the
- *   source code of your application under the GPL v3 license.
- *
- *   Please visit http://www.granitedataservices.com/license for more
- *   details.
+ *   You should have received a copy of the GNU Lesser General Public
+ *   License along with this library; if not, write to the Free Software
+ *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
+ *   USA, or see <http://www.gnu.org/licenses/>.
  */
 package org.granite.client.test.javafx.jmf;
 
 import java.io.IOException;
+import java.io.NotSerializableException;
 import java.io.PrintStream;
-import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -50,6 +38,8 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+
+import javafx.collections.FXCollections;
 
 import org.granite.client.javafx.platform.JavaFXPlatform;
 import org.granite.client.messaging.ClientAliasRegistry;
@@ -68,11 +58,15 @@ import org.granite.hibernate.jmf.PersistentMapCodec;
 import org.granite.hibernate.jmf.PersistentSetCodec;
 import org.granite.hibernate.jmf.PersistentSortedMapCodec;
 import org.granite.hibernate.jmf.PersistentSortedSetCodec;
+import org.granite.messaging.amf.AMF0Body;
+import org.granite.messaging.amf.AMF0Message;
+import org.granite.messaging.amf.AMF3Object;
 import org.granite.messaging.jmf.DefaultCodecRegistry;
 import org.granite.messaging.jmf.DefaultSharedContext;
 import org.granite.messaging.jmf.JMFDumper;
 import org.granite.messaging.jmf.SharedContext;
 import org.granite.messaging.jmf.codec.ExtendedObjectCodec;
+import org.granite.tide.invocation.InvocationResult;
 import org.hibernate.LazyInitializationException;
 import org.hibernate.collection.PersistentBag;
 import org.hibernate.collection.PersistentList;
@@ -84,6 +78,8 @@ import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
+
+import flex.messaging.messages.AcknowledgeMessage;
 
 public class TestJMFHibernate {
 	
@@ -661,22 +657,22 @@ public class TestJMFHibernate {
 		
 		collection = serializeAndDeserializeServerToServer(sortedSet, false);
 		Assert.assertTrue(collection instanceof PersistentSortedSet);
-		Assert.assertTrue(((PersistentSortedSet)collection).wasInitialized());
+		Assert.assertTrue(((PersistentSortedSet) collection).wasInitialized());
 		Assert.assertFalse(((PersistentSortedSet)collection).isDirty());
 		Assert.assertFalse(((PersistentSortedSet)collection).isEmpty());
 		Assert.assertTrue(((PersistentSortedSet)collection).size() == 3);
 		
 		collection = serializeAndDeserializeServerToClient(sortedSet, false);
 		Assert.assertTrue(collection instanceof org.granite.client.persistence.collection.PersistentSortedSet);
-		Assert.assertTrue(((org.granite.client.persistence.collection.PersistentSortedSet<?>)collection).wasInitialized());
-		Assert.assertFalse(((org.granite.client.persistence.collection.PersistentSortedSet<?>)collection).isDirty());
+		Assert.assertTrue(((org.granite.client.persistence.collection.PersistentSortedSet<?>) collection).wasInitialized());
+		Assert.assertFalse(((org.granite.client.persistence.collection.PersistentSortedSet<?>) collection).isDirty());
 		Assert.assertFalse(((org.granite.client.persistence.collection.PersistentSortedSet<?>)collection).isEmpty());
 		Assert.assertTrue(((org.granite.client.persistence.collection.PersistentSortedSet<?>)collection).size() == 3);
 		
 		collection = serializeAndDeserializeClientToServer(collection, false);
 		Assert.assertTrue(collection instanceof PersistentSortedSet);
-		Assert.assertTrue(((PersistentSortedSet)collection).wasInitialized());
-		Assert.assertFalse(((PersistentSortedSet)collection).isDirty());
+		Assert.assertTrue(((PersistentSortedSet) collection).wasInitialized());
+		Assert.assertFalse(((PersistentSortedSet) collection).isDirty());
 		Assert.assertFalse(((PersistentSortedSet)collection).isEmpty());
 		Assert.assertTrue(((PersistentSortedSet)collection).size() == 3);
 		
@@ -826,49 +822,86 @@ public class TestJMFHibernate {
 		Assert.assertTrue(((PersistentSortedMap)collection).size() == 3);
 	}
 
+    @SuppressWarnings("cast")
+    @Test
+    public void testEntity() throws ClassNotFoundException, IOException, IllegalArgumentException {
+        clientAliasRegistry.registerAlias(ClientEntity.class);
+        clientAliasRegistry.registerAlias(ClientCollectionEntity.class);
+
+        final Integer id = Integer.valueOf(3);
+        final String uid = UUID.randomUUID().toString();
+        final Integer version = Integer.valueOf(2);
+        final String name = "John Doe";
+
+        ServerEntity serverEntity = new ServerEntity(id, version);
+        serverEntity.setUid(uid);
+        serverEntity.setName(name);
+        serverEntity.getList().add(new ServerCollectionEntity(10, 11));
+
+        Persistence persistence = Platform.persistence();
+
+        Object clientEntity = serializeAndDeserializeServerToClient(serverEntity, true);
+        Assert.assertTrue(clientEntity instanceof ClientEntity);
+        Assert.assertTrue(persistence.isInitialized(clientEntity));
+        Assert.assertNull(persistence.getDetachedState(clientEntity));
+        Assert.assertEquals(id, ((ClientEntity)clientEntity).getId());
+        Assert.assertEquals(uid, persistence.getUid(clientEntity));
+        Assert.assertEquals(version, persistence.getVersion(clientEntity));
+        Assert.assertEquals(name, ((ClientEntity)clientEntity).getName());
+        Assert.assertTrue(persistence.isInitialized(((ClientEntity)clientEntity).getList()));
+        Assert.assertTrue(((ClientEntity)clientEntity).getList().size() == 1);
+        Assert.assertTrue(((ClientEntity)clientEntity).getList().get(0) instanceof ClientCollectionEntity);
+
+        Object serverEntityCopy = serializeAndDeserializeClientToServer(clientEntity, true);
+        Assert.assertTrue(serverEntityCopy instanceof ServerEntity);
+        Assert.assertEquals(id, ((ServerEntity)serverEntityCopy).getId());
+        Assert.assertEquals(uid, ((ServerEntity)serverEntityCopy).getUid());
+        Assert.assertEquals(version, ((ServerEntity)serverEntityCopy).getVersion());
+        Assert.assertEquals(name, ((ServerEntity)serverEntityCopy).getName());
+        Assert.assertTrue(((ServerEntity)serverEntityCopy).getList().size() == 1);
+        Assert.assertTrue(((ServerEntity)serverEntityCopy).getList().get(0) instanceof ServerCollectionEntity);
+    }
+
+    @SuppressWarnings("cast")
+    @Test
+    public void testEntityArray() throws ClassNotFoundException, IOException, IllegalArgumentException {
+        clientAliasRegistry.registerAlias(ClientEntity.class);
+        clientAliasRegistry.registerAlias(ClientCollectionEntity.class);
+
+        ServerEntity[] serverArray = new ServerEntity[10];
+        for (int id = 1; id <= 10; id++) {
+            final String uid = UUID.randomUUID().toString();
+            final Integer version = Integer.valueOf(2);
+            final String name = "John Doe";
+    
+            ServerEntity serverEntity = new ServerEntity(id, version);
+            serverEntity.setUid(uid);
+            serverEntity.setName(name);
+            serverEntity.getList().add(new ServerCollectionEntity(10, 11));
+
+            serverArray[id-1] = serverEntity;
+        }
+
+        Persistence persistence = Platform.persistence();
+
+        Object clientArray = serializeAndDeserializeServerToClient(serverArray, true);
+
+        Assert.assertTrue(clientArray instanceof ClientEntity[]);
+        for (int i = 0; i < Array.getLength(clientArray); i++) {
+            ClientEntity clientEntity = (ClientEntity)Array.get(clientArray, i);
+            Assert.assertEquals(Integer.valueOf(i+1), clientEntity.getId());
+            Assert.assertTrue(persistence.isInitialized(clientEntity.getList()));
+            Assert.assertTrue(clientEntity.getList().size() == 1);
+            Assert.assertTrue(clientEntity.getList().get(0) instanceof ClientCollectionEntity);
+        }
+
+        Object serverArrayCopy = serializeAndDeserializeClientToServer(clientArray, true);
+        Assert.assertTrue(serverArrayCopy instanceof ServerEntity[]);
+    }
+
 	@SuppressWarnings("cast")
 	@Test
-	public void testEntity() throws ClassNotFoundException, IOException, IllegalAccessException, IllegalArgumentException, InvocationTargetException {
-		clientAliasRegistry.registerAlias(ClientEntity.class);
-		clientAliasRegistry.registerAlias(ClientCollectionEntity.class);
-
-		final Integer id = Integer.valueOf(3);
-		final String uid = UUID.randomUUID().toString();
-		final Integer version = Integer.valueOf(2);
-		final String name = "John Doe";
-		
-		ServerEntity serverEntity = new ServerEntity(id, version);
-		serverEntity.setUid(uid);
-		serverEntity.setName(name);
-		serverEntity.getList().add(new ServerCollectionEntity(10, 11));
-		
-		Persistence persistence = Platform.persistence();
-		
-		Object clientEntity = serializeAndDeserializeServerToClient(serverEntity, true);
-		Assert.assertTrue(clientEntity instanceof ClientEntity);
-		Assert.assertTrue(persistence.isInitialized(clientEntity));
-		Assert.assertNull(persistence.getDetachedState(clientEntity));
-		Assert.assertEquals(id, ((ClientEntity)clientEntity).getId());
-		Assert.assertEquals(uid, persistence.getUid(clientEntity));
-		Assert.assertEquals(version, persistence.getVersion(clientEntity));
-		Assert.assertEquals(name, ((ClientEntity)clientEntity).getName());
-		Assert.assertTrue(persistence.isInitialized(((ClientEntity)clientEntity).getList()));
-		Assert.assertTrue(((ClientEntity)clientEntity).getList().size() == 1);
-		Assert.assertTrue(((ClientEntity)clientEntity).getList().get(0) instanceof ClientCollectionEntity);
-		
-		Object serverEntityCopy = serializeAndDeserializeClientToServer(clientEntity, true);
-		Assert.assertTrue(serverEntityCopy instanceof ServerEntity);
-		Assert.assertEquals(id, ((ServerEntity)serverEntityCopy).getId());
-		Assert.assertEquals(uid, ((ServerEntity)serverEntityCopy).getUid());
-		Assert.assertEquals(version, ((ServerEntity)serverEntityCopy).getVersion());
-		Assert.assertEquals(name, ((ServerEntity)serverEntityCopy).getName());
-		Assert.assertTrue(((ServerEntity)serverEntityCopy).getList().size() == 1);
-		Assert.assertTrue(((ServerEntity)serverEntityCopy).getList().get(0) instanceof ServerCollectionEntity);
-	}
-
-	@SuppressWarnings("cast")
-	@Test
-	public void testFXEntity() throws ClassNotFoundException, IOException, IllegalAccessException, IllegalArgumentException, InvocationTargetException {
+	public void testFXEntity() throws ClassNotFoundException, IOException, IllegalArgumentException {
 		clientAliasRegistry.registerAlias(ClientFXEntity.class);
 		clientAliasRegistry.registerAlias(ClientFXCollectionEntity.class);
 
@@ -906,6 +939,91 @@ public class TestJMFHibernate {
 		Assert.assertTrue(((ServerEntity)serverEntityCopy).getList().size() == 1);
 		Assert.assertTrue(((ServerEntity)serverEntityCopy).getList().get(0) instanceof ServerCollectionEntity);
 	}
+
+	@Test
+	public void testFXEntityMapGDS1332() throws Exception {
+		clientAliasRegistry.registerAlias(ClientFXEntityMap.class);
+		clientAliasRegistry.registerAlias(ClientConcreteEntity.class);
+		
+		final Integer id = Integer.valueOf(3);
+		final String uid = UUID.randomUUID().toString();
+		final Integer version = Integer.valueOf(2);
+		final String name = "John Doe";
+		
+		ServerEntityMap serverEntity = new ServerEntityMap(id, version);
+		serverEntity.setUid(uid);
+		serverEntity.setName(name);
+		serverEntity.setMap(null);
+		
+		Object clientEntity = serializeAndDeserializeServerToClient(serverEntity, false);
+		Assert.assertNull("Client map", ((ClientFXEntityMap)clientEntity).getMap());
+		
+		Object serverEntity2 = serializeAndDeserializeClientToServer(clientEntity, false);
+		Assert.assertNull("Server map", ((ServerEntityMap)serverEntity2).getMap());
+		
+		serverEntity.setMap(new HashMap<String, ClientConcreteEntity>());
+		
+		clientEntity = serializeAndDeserializeServerToClient(serverEntity, false);
+		Assert.assertNotNull("Client map", ((ClientFXEntityMap)clientEntity).getMap());
+		
+		serverEntity2 = serializeAndDeserializeClientToServer(clientEntity, true);
+		Assert.assertNotNull("Server map", ((ServerEntityMap)serverEntity2).getMap());
+		
+		// GDS-1332
+		((ClientFXEntityMap)clientEntity).setMap(FXCollections.observableMap(((ClientFXEntityMap)clientEntity).getMap()));
+		
+		boolean error = false;
+		try {
+			serializeClientToServer(clientEntity, true);
+		}
+		catch (NotSerializableException e) {
+			error = true;
+		}
+		Assert.assertTrue("Not serializable", error);
+	}
+	
+	@Test
+	public void testFXUpdate() throws Exception {
+		clientAliasRegistry.registerAlias(ClientFXEntity.class);
+		clientAliasRegistry.registerAlias(ClientFXCollectionEntity.class);
+
+		ServerCollectionEntity serverCollEntity = new ServerCollectionEntity(10, 0);
+		serverCollEntity.setUid(UUID.randomUUID().toString());
+		serverCollEntity.setName("Bla");
+		ServerEntity serverEntity = new ServerEntity(1, 0);
+		serverCollEntity.setEntity(serverEntity);
+		serverEntity.setUid(UUID.randomUUID().toString());
+		serverEntity.setName("Blo");
+		serverEntity.getList().add(serverCollEntity);
+		
+		Object[][] updates = { { "PERSIST", serverEntity }, { "PERSIST", serverCollEntity } };
+		InvocationResult ires = new InvocationResult(serverEntity);
+		ires.setUpdates(updates);
+		
+		AcknowledgeMessage message = new AcknowledgeMessage();
+		message.setClientId(UUID.randomUUID().toString());
+		message.setMessageId(UUID.randomUUID().toString());
+		message.setCorrelationId(UUID.randomUUID().toString());
+		message.setDestination(null);
+		message.setTimestamp(System.currentTimeMillis());
+		message.setTimeToLive(0L);
+		message.getHeaders().put("org.granite.time", System.currentTimeMillis());
+		message.getHeaders().put("org.granite.sessionId", "12wazj7gskg311q0agmfg056i9");
+		message.getHeaders().put("org.granite.sessionExp", 30000);
+		message.setBody(ires);
+		
+		AMF0Message message0 = new AMF0Message();
+		message0.addBody("/10/onResult", "", new AMF3Object(message), AMF0Body.DATA_TYPE_AMF3_OBJECT);
+		
+		Object copy = serializeAndDeserializeServerToClient(message0, false);
+		 
+		Assert.assertTrue(copy instanceof AMF0Message);
+		InvocationResult ir = (InvocationResult)(((AcknowledgeMessage)((AMF3Object)(((AMF0Message)copy).getBody(0).getValue())).getValue()).getBody());
+		Object[][] updatesCopy = ir.getUpdates();
+		
+		Assert.assertEquals("PERSIST", updatesCopy[0][0]);
+		Assert.assertEquals("PERSIST", updatesCopy[1][0]);
+	}
 	
 	private Object serializeAndDeserializeServerToServer(Object obj, boolean dump) throws ClassNotFoundException, IOException {
 		return serializeAndDeserialize(serverSharedContext, dumpSharedContext, serverSharedContext, obj, dump);
@@ -917,6 +1035,10 @@ public class TestJMFHibernate {
 	
 	private Object serializeAndDeserializeClientToServer(Object obj, boolean dump) throws ClassNotFoundException, IOException {
 		return serializeAndDeserialize(clientSharedContext, dumpSharedContext, serverSharedContext, obj, dump);
+	}
+	
+	private void serializeClientToServer(Object obj, boolean dump) throws IOException {
+		serialize(clientSharedContext, dumpSharedContext, serverSharedContext, obj, dump);
 	}
 	
 	private Object serializeAndDeserialize(
@@ -946,5 +1068,29 @@ public class TestJMFHibernate {
 		Object clone = deserializer.readObject();
 		deserializer.close();
 		return clone;
+	}
+	
+	private void serialize(
+		SharedContext serializeSharedContext,
+		SharedContext dumpSharedContext,
+		SharedContext deserializeSharedContext,
+		Object obj,
+		boolean dump) throws IOException {
+		
+		ByteArrayJMFSerializer serializer = new ByteArrayJMFSerializer(serializeSharedContext);
+		serializer.writeObject(obj);
+		serializer.close();
+		byte[] bytes = serializer.toByteArray();
+		
+		
+		PrintStream ps = Util.newNullPrintStream();
+		if (dump) {
+			System.out.println(bytes.length + "B. " + Util.toHexString(bytes));
+			ps = System.out;
+		}
+		
+		JMFDumper dumper = new ByteArrayJMFDumper(bytes, dumpSharedContext, ps);
+		dumper.dump();
+		dumper.close();
 	}
 }

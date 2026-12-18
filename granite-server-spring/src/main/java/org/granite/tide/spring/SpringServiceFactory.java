@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -25,7 +25,9 @@ import java.util.Map;
 
 import jakarta.servlet.ServletContext;
 
+import org.granite.config.GraniteConfig;
 import org.granite.config.flex.Destination;
+import org.granite.config.flex.ServicesConfig;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.service.ExtendedServiceExceptionHandler;
@@ -35,6 +37,7 @@ import org.granite.messaging.service.ServiceInvoker;
 import org.granite.messaging.webapp.HttpGraniteContext;
 import org.granite.tide.TideServiceInvoker;
 import org.granite.tide.data.PersistenceExceptionConverter;
+import org.granite.util.TypeUtil;
 import org.granite.util.XMap;
 import org.springframework.context.ApplicationContext;
 import org.springframework.web.context.support.WebApplicationContextUtils;
@@ -70,12 +73,13 @@ public class SpringServiceFactory extends ServiceFactory {
         else
             super.configure(properties);
         
-        GraniteContext graniteContext = GraniteContext.getCurrentInstance();
         try {
-        	graniteContext.getGraniteConfig().registerExceptionConverter(PersistenceExceptionConverter.class);
+            TypeUtil.forName("jakarta.persistence.EntityManagerFactory");
+            GraniteConfig config = GraniteContext.getCurrentInstance().getGraniteConfig();
+        	config.registerExceptionConverter(PersistenceExceptionConverter.class);
         }
         catch (Throwable t) {
-	    	log.info(t, "JPA exception converter not registered (JPA not found on classpath)");
+	    	log.info("JPA exception converter not registered (JPA not found on classpath)");
         }
     }
 
@@ -90,7 +94,7 @@ public class SpringServiceFactory extends ServiceFactory {
         Map<String, Object> cache = context.getSessionMap(false);
         if (cache == null)
         	cache = context.getRequestMap();
-        Destination destination = context.getServicesConfig().findDestinationById(messageType, destinationId);
+        Destination destination = ((ServicesConfig)context.getServicesConfig()).findDestinationById(messageType, destinationId);
         if (destination == null)
             throw new ServiceException("No matching destination: " + destinationId);
         

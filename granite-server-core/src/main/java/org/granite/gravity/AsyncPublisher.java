@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -31,7 +31,17 @@ public class AsyncPublisher extends AsyncChannelRunner {
 	}
 
 	@Override
-	protected void doRun() {
-		channel.runPublish();
+	public final void run() {
+		try {
+			channel.runPublish();
+		}
+		finally {
+			reset();
+			
+			// Make sure pending published messages that were enqueued during
+			// runPublish() are going to be delivered ASAP (see issue GDS-1261).
+			if (channel.hasPublishedMessage())
+				queue(channel.getGravity());
+		}
 	}
 }

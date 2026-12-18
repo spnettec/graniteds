@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,7 +19,6 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-
 package org.granite.generator.javafx;
 
 import java.lang.reflect.GenericArrayType;
@@ -39,6 +38,7 @@ import org.granite.generator.as3.As3TypeFactory;
 import org.granite.generator.as3.ClientType;
 import org.granite.generator.as3.PropertyType;
 import org.granite.generator.util.GenericTypeUtil;
+import org.granite.tide.data.Lazy;
 import org.granite.util.ClassUtil;
 
 /**
@@ -49,9 +49,9 @@ public class DefaultJavaFXTypeFactory implements As3TypeFactory {
     ///////////////////////////////////////////////////////////////////////////
     // Fields.
 
-    private final Map<String, ClientType> simpleJava2JavaFXType = new HashMap<String, ClientType>();
-    private final Map<String, ClientType> propertyJava2JavaFXType = new HashMap<String, ClientType>();
-    private final Map<String, ClientType> readOnlyPropertyJava2JavaFXType = new HashMap<String, ClientType>();
+    protected final Map<String, ClientType> simpleJava2JavaFXType = new HashMap<String, ClientType>();
+    protected final Map<String, ClientType> propertyJava2JavaFXType = new HashMap<String, ClientType>();
+    protected final Map<String, ClientType> readOnlyPropertyJava2JavaFXType = new HashMap<String, ClientType>();
     
     
     ///////////////////////////////////////////////////////////////////////////
@@ -64,6 +64,7 @@ public class DefaultJavaFXTypeFactory implements As3TypeFactory {
     	simpleJava2JavaFXType.put(buildCacheKey(Float.TYPE), JavaFXType.FLOAT);
     	simpleJava2JavaFXType.put(buildCacheKey(Double.TYPE), JavaFXType.DOUBLE);
     	simpleJava2JavaFXType.put(buildCacheKey(String.class), JavaFXType.STRING);
+    	simpleJava2JavaFXType.put(buildCacheKey(Lazy.class), JavaFXType.LAZY);
     	
     	propertyJava2JavaFXType.put(buildCacheKey(Boolean.TYPE), JavaFXType.BOOLEAN_PROPERTY);
     	propertyJava2JavaFXType.put(buildCacheKey(Double.TYPE), JavaFXType.DOUBLE_PROPERTY);
@@ -87,10 +88,10 @@ public class DefaultJavaFXTypeFactory implements As3TypeFactory {
 	public void configure(boolean externalizeLong, boolean externalizeBigInteger, boolean externalizeBigDecimal) {
 	}
     
-    private static final String buildCacheKey(Type jType) {
+    protected static final String buildCacheKey(Type jType) {
     	return buildCacheKey(jType, null, null);
     }
-    private static final String buildCacheKey(Type jType, Class<?> declaringClass, ParameterizedType[] declaringTypes) {
+    protected static final String buildCacheKey(Type jType, Class<?> declaringClass, ParameterizedType[] declaringTypes) {
 		String key = jType.toString();
 		if (declaringClass != null)
 			key += "::" + declaringClass.toString();
@@ -108,11 +109,11 @@ public class DefaultJavaFXTypeFactory implements As3TypeFactory {
 		ClientType javafxType = getFromCache(key, propertyType);
 		
         if (javafxType == null) {
-        	if (jType instanceof GenericArrayType) {
+        	if (propertyType == PropertyType.SIMPLE && jType instanceof GenericArrayType) {
         		Type componentType = ((GenericArrayType)jType).getGenericComponentType();
         		javafxType = getClientType(componentType, declaringClass, declaringTypes, PropertyType.SIMPLE).toArrayType();
         	}
-        	else if (jType instanceof Class<?> && ((Class<?>)jType).isArray()) {
+        	else if (propertyType == PropertyType.SIMPLE && jType instanceof Class<?> && ((Class<?>)jType).isArray()) {
         		javafxType = getClientType(((Class<?>)jType).getComponentType(), declaringClass, declaringTypes, PropertyType.SIMPLE).toArrayType();
         	}
         	else {
@@ -176,10 +177,8 @@ public class DefaultJavaFXTypeFactory implements As3TypeFactory {
     	Set<String> imports = new HashSet<String>();
     	
     	Class<?> jClass = ClassUtil.classOfType(jType);
-    	String name = jClass.getSimpleName();
-    	if (jClass.isMemberClass())
-    		name = jClass.getEnclosingClass().getSimpleName() + '$' + jClass.getSimpleName();
-    	else if (jType instanceof ParameterizedType) {
+    	String name = getSimpleName(jClass);
+    	if (jType instanceof ParameterizedType) {
     		ParameterizedType type = (ParameterizedType)jType;
     		name += buildGenericTypeName(type, declaringClass, declaringTypes, propertyType, imports);
     	}
@@ -272,12 +271,24 @@ public class DefaultJavaFXTypeFactory implements As3TypeFactory {
     					sb.append(" extends ").append(bounds);
 				}
 			}
-			else {
+			else if (ata instanceof ParameterizedType) {
 				sb.append(ClassUtil.classOfType(ata).getSimpleName());
+				imports.add(getClientType(ata, declaringClass, declaringTypes, propertyType).getQualifiedName());
+				sb.append(buildGenericTypeName((ParameterizedType)ata, declaringClass, declaringTypes, propertyType, imports));
+			}
+			else {
+				sb.append(getSimpleName(ClassUtil.classOfType(ata)));
 				imports.add(getClientType(ata, declaringClass, declaringTypes, propertyType).getQualifiedName());
 			}
 		}
 		sb.append(">");
 		return sb.toString();
+    }
+    
+    private static final String getSimpleName(Class<?> jClass) {
+    	String name = jClass.getSimpleName();
+    	if (jClass.isMemberClass())
+    		name = jClass.getEnclosingClass().getSimpleName() + '$' + jClass.getSimpleName();
+    	return name;
     }
 }

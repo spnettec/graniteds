@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -37,7 +37,7 @@ import org.granite.client.messaging.transport.TransportMessage;
  *
  * @author Franck WOLFF
  */
-public interface Channel {
+public interface Channel extends ChannelStatusNotifier {
 	
     static final String RECONNECT_INTERVAL_MS_KEY = "reconnect-interval-ms";
     static final String RECONNECT_MAX_ATTEMPTS_KEY = "reconnect-max-attempts";
@@ -69,7 +69,7 @@ public interface Channel {
      * @return client id
      */
 	String getClientId();
-
+	
     /**
      * Default time to live for messages sent from this channel
      * @return default time to live in milliseconds
@@ -117,7 +117,7 @@ public interface Channel {
      * @return true if authenticated
      */
 	boolean isAuthenticated();
-
+	
     /**
      * Send a message on this channel
      * @param request message to send
@@ -161,7 +161,12 @@ public interface Channel {
      * Callback method called by the transport when a message is received
      * @param is data input stream of the incoming message
      */
-	void onMessage(InputStream is);
+	void onMessage(TransportMessage message, InputStream is);
+
+    /**
+     * Callback method called by the transport when it is disconnecting
+     */
+	void onDisconnect();
 
     /**
      * Callback method called by the transport when an exception occurs during communication
@@ -175,4 +180,18 @@ public interface Channel {
      * @param message message cancelled
      */
 	void onCancelled(TransportMessage message);
+	
+	
+	public void preconnect() throws ChannelException;
+	
+	public TransportMessage createConnectMessage(String id, boolean reconnect);
+	
+	
+	public void bindStatus(ChannelStatusNotifier notifier);
+	
+	public void unbindStatus(ChannelStatusNotifier notifier);
+	
+	public void addListener(ChannelStatusListener listener);
+	
+	public void removeListener(ChannelStatusListener listener);
 }

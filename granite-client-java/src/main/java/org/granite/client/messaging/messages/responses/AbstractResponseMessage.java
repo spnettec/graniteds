@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -36,7 +36,10 @@ import org.granite.client.messaging.messages.ResponseMessage;
  */
 public abstract class AbstractResponseMessage extends AbstractMessage implements ResponseMessage {
 
+	private static final long serialVersionUID = 1L;
+	
 	private String correlationId;
+	private boolean processed = false;
 	private ResponseMessage next;
 	
 	public AbstractResponseMessage() {
@@ -67,6 +70,14 @@ public abstract class AbstractResponseMessage extends AbstractMessage implements
 
 	public void setCorrelationId(String correlationId) {
 		this.correlationId = correlationId;
+	}
+	
+	public boolean isProcessed() {
+		return processed;
+	}
+	
+	public void setProcessed() {
+		this.processed = true;
 	}
 	
 	@Override

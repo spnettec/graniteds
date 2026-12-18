@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -43,6 +43,7 @@ import java.util.Set;
 
 import org.granite.client.tide.data.Conflicts;
 import org.granite.client.tide.data.EntityManager;
+import org.granite.client.tide.data.impl.ObjectUtil;
 import org.granite.client.tide.server.ServerSession;
 
 /**
@@ -110,8 +111,8 @@ public class MergeContext {
 
     public void addConflict(Object localEntity, Object receivedEntity, List<String> properties) {
         if (this.mergeConflicts == null)
-            this.mergeConflicts = new Conflicts(this.entityManager);
-
+            this.mergeConflicts = new Conflicts(this.entityManager, this.serverSession);
+        
         this.mergeConflicts.addConflict(localEntity, receivedEntity, properties);
     }
 
@@ -157,10 +158,6 @@ public class MergeContext {
 
     public void setExternalDataSessionId(String externalDataSessionId) {
         this.externalDataSessionId = externalDataSessionId;
-    }
-    
-    public void setServerSession(ServerSession serverSession) {
-    	this.serverSession = serverSession;
     }
     
     public ServerSession getServerSession() {
@@ -229,8 +226,12 @@ public class MergeContext {
 	public int getMergeStackSize() {
 		return this.mergeStack.size();
 	}
-	
-	public Object getSavedProperties(Object object) {
+
+    public Object mergeExternal(Object object, Object dest, Object parent, String propertyName) {
+        return entityManager.mergeExternal(this, object, dest, parent, propertyName, false);
+    }
+
+	public Map<String, Object> getSavedProperties(Object object) {
 		return dirtyCheckContext.getSavedProperties(object);
 	}
 	
@@ -248,6 +249,14 @@ public class MergeContext {
     
     public void clearCache() {
         this.entityCache = null;
+    }
+
+    public DataManager getDataManager() {
+        return entityManager.getDataManager();
+    }
+
+    public boolean objectEquals(Object o1, Object o2) {
+        return ObjectUtil.objectEquals(entityManager.getDataManager(), o1, o2);
     }
     
     private Set<Object> getVersionChangeCache() {
@@ -274,5 +283,9 @@ public class MergeContext {
 
     public boolean isUninitializeAllowed() {
         return this.entityManager.isUninitializeAllowed();
+    }
+
+    public void setUninitializeAllowed(boolean uninitializeAllowed) {
+        this.entityManager.setUninitializeAllowed(uninitializeAllowed);
     }
 }

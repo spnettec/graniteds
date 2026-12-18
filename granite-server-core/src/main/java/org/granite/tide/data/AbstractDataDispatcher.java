@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 
 import org.granite.clustering.DistributedData;
+import org.granite.config.GraniteConfig;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 
@@ -91,7 +92,7 @@ public abstract class AbstractDataDispatcher implements DataDispatcher {
 		if (graniteContext == null)
 			return;
 		
-		DistributedData gdd = graniteContext.getGraniteConfig().getDistributedDataFactory().getInstance();
+		DistributedData gdd = ((GraniteConfig)graniteContext.getGraniteConfig()).getDistributedDataFactory().getInstance();
 		if (gdd == null)
 			return;	// Session expired
 		
@@ -130,24 +131,24 @@ public abstract class AbstractDataDispatcher implements DataDispatcher {
 			return;
 		
 		try {
-			Map<Map<String, String>, List<Object>> updates = new HashMap<Map<String, String>, List<Object>>();
+			Map<Map<String, Object>, List<Object>> updates = new HashMap<Map<String, Object>, List<Object>>();
 			if (paramsProvider != null) {
 				for (Object[] dataUpdate : dataUpdates) {
 					DataPublishParams params = new DataPublishParams();
-					paramsProvider.publishes(params, dataUpdate[1]);
+					paramsProvider.publishes(params, dataUpdate[2]);
 					
-					Map<String, String> headers = params.getHeaders();
+					Map<String, Object> headers = params.getHeaders();
 					List<Object> list = updates.get(headers);
 					if (list == null) {
 						list = new ArrayList<Object>();
 						updates.put(headers, list);
 					}
-					list.add(dataUpdate);
+					list.add(new Object[] { dataUpdate[0], dataUpdate[1] });
 				}
 			}
 			
-			for (Entry<Map<String, String>, List<Object>> me : updates.entrySet()) {
-				Map<String, String> headers = new HashMap<String, String>(me.getKey());
+			for (Entry<Map<String, Object>, List<Object>> me : updates.entrySet()) {
+				Map<String, Object> headers = new HashMap<String, Object>(me.getKey());
 				headers.put(AsyncMessage.SUBTOPIC_HEADER, TIDE_DATA_SUBTOPIC);
 				headers.put(GDS_SESSION_ID, sessionId);
 				headers.put(TIDE_DATA_TYPE_KEY, TIDE_DATA_TYPE_VALUE);
@@ -159,5 +160,5 @@ public abstract class AbstractDataDispatcher implements DataDispatcher {
 		}
 	}
 	
-	protected abstract void publishUpdate(Map<String, String> params, Object body);
+	protected abstract void publishUpdate(Map<String, Object> params, Object body);
 }

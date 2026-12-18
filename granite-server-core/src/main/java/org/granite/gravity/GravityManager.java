@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -39,7 +39,7 @@ import org.granite.util.TypeUtil;
  */
 public class GravityManager {
 
-	private static final String GRAVITY_KEY = Gravity.class.getName();
+	static final String GRAVITY_KEY = Gravity.class.getName();
 	
 	/**
 	 * Parse gravity configuration (granite-config.xml), start gravity by using the specified factory and put it
@@ -65,6 +65,8 @@ public class GravityManager {
 	    	
     		if (gravity == null) {
 		        GraniteConfig graniteConfig = ServletGraniteConfig.loadConfig(context);
+		        graniteConfig.setSharedContext(GraniteConfigListener.getSharedContext(context));
+		        
 	    		ServicesConfig servicesConfig = ServletServicesConfig.loadConfig(context);
 	            
 	    		GravityServiceConfigurator serviceConfigurator = (GravityServiceConfigurator)context.getAttribute(GraniteConfigListener.GRANITE_CONFIG_ATTRIBUTE);
@@ -76,20 +78,20 @@ public class GravityManager {
 		        String gravityFactory = gravityConfig.getGravityFactory();
 		        try {
 					GravityFactory factory = TypeUtil.newInstance(gravityFactory, GravityFactory.class);
-					gravity = factory.newGravity(gravityConfig, servicesConfig, graniteConfig, GraniteConfigListener.getSharedContext(context));
+					gravity = factory.newGravity(gravityConfig, servicesConfig, graniteConfig);
 				} 
 		        catch (Exception e) {
 					throw new ServletException("Could not create Gravity instance with factory: " + gravityFactory, e);
 				}
 		
 		        try {
-		            gravity.start();
+                    gravity.start();
 		            context.setAttribute(GRAVITY_KEY, gravity);
 
                     if (context.getAttribute(GraniteConfigListener.GRANITE_CONFIG_PROVIDER_ATTRIBUTE) != null)
                         ((ConfigProvider)context.getAttribute(GraniteConfigListener.GRANITE_CONFIG_PROVIDER_ATTRIBUTE)).initGravity(gravity);
 
-		            GraniteConfigListener.registerShutdownListener(context, gravity);
+		            GraniteConfigListener.registerShutdownListener(context, ((GravityInternal)gravity));
 		        }
 		        catch (Exception e) {
 		            throw new ServletException("Gravity initialization error", e);

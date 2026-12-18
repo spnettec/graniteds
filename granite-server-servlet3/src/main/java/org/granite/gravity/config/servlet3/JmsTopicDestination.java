@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -41,7 +41,9 @@ public @interface JmsTopicDestination {
 	boolean sessionSelector() default false;
 	
 	String name();
-	
+
+    public String[] securityRoles() default {};
+
 	Class<? extends GravityDestinationSecurizer> securizer() default GravityDestinationSecurizer.class;
 	
     String connectionFactory();

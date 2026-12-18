@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -22,11 +22,13 @@
 package org.granite.messaging.service.security;
 
 import java.io.UnsupportedEncodingException;
+import java.security.Principal;
 import java.util.Date;
 
 import jakarta.servlet.http.HttpSession;
 
 import org.granite.clustering.DistributedData;
+import org.granite.config.GraniteConfig;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.amf.process.AMF3MessageProcessor;
@@ -48,14 +50,19 @@ public abstract class AbstractSecurityService implements SecurityService {
 
     public static final String AUTH_TYPE = "granite-security";
 
+
+    public void prelogin(HttpSession session, Object request, String servletName) {
+    }
+
+
     /**
      * A default implementation of the basic login method, passing null as the extra charset
      * parameter. Mainly here for compatibility purpose.
      * 
      * @param credentials the login:password pair (must be a base64/ISO-8859-1 encoded string).
      */
-    public void login(Object credentials) throws SecurityServiceException {
-    	login(credentials, null);
+    public Principal login(Object credentials) throws SecurityServiceException {
+    	return login(credentials, null);
 	}
 
 	/**
@@ -78,10 +85,14 @@ public abstract class AbstractSecurityService implements SecurityService {
         		return;
         	
         	long serverTime = new Date().getTime();
-        	Long lastAccessedTime = (Long)session.getAttribute(GraniteContext.SESSION_LAST_ACCESSED_TIME_KEY);
-        	if (lastAccessedTime != null && lastAccessedTime + session.getMaxInactiveInterval()*1000L + 1000L < serverTime) {
-        		log.info("No user-initiated action since last access, force session invalidation");
-        		session.invalidate();
+        	try {
+	        	Long lastAccessedTime = (Long)session.getAttribute(GraniteContext.SESSION_LAST_ACCESSED_TIME_KEY);
+	        	if (lastAccessedTime != null && lastAccessedTime + session.getMaxInactiveInterval()*1000L + 1000L < serverTime) {
+	        		log.info("No user-initiated action since last access, force session invalidation %s", session.getId());
+	        		session.invalidate();
+	        	}
+        	}
+        	catch (IllegalStateException e) {        		
         	}
         }
     }
@@ -104,7 +115,7 @@ public abstract class AbstractSecurityService implements SecurityService {
      * @return true is a {@link HttpGraniteContext} is mandated
      */
     public boolean acceptsContext() {
-    	return GraniteContext.getCurrentInstance() instanceof HttpGraniteContext;
+    	return GraniteContext.getCurrentInstance() instanceof ServletGraniteContext;
     }
 
     /**
@@ -160,7 +171,7 @@ public abstract class AbstractSecurityService implements SecurityService {
      */
 	protected void endLogin(Object credentials, String charset) {
 		try {
-			DistributedData gdd = GraniteContext.getCurrentInstance().getGraniteConfig().getDistributedDataFactory().getInstance();
+			DistributedData gdd = ((GraniteConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getDistributedDataFactory().getInstance();
 			if (gdd != null) {
 				gdd.setCredentials(credentials);
 				gdd.setCredentialsCharset(charset);
@@ -182,7 +193,7 @@ public abstract class AbstractSecurityService implements SecurityService {
 	 */
     protected boolean tryRelogin() {
     	try {
-			DistributedData gdd = GraniteContext.getCurrentInstance().getGraniteConfig().getDistributedDataFactory().getInstance();
+			DistributedData gdd = ((GraniteConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getDistributedDataFactory().getInstance();
 			if (gdd != null) {
 				Object credentials = gdd.getCredentials();
 	        	if (credentials != null) {
@@ -210,7 +221,7 @@ public abstract class AbstractSecurityService implements SecurityService {
      */
 	protected void endLogout() {
 		try {
-			DistributedData gdd = GraniteContext.getCurrentInstance().getGraniteConfig().getDistributedDataFactory().getInstance();
+			DistributedData gdd = ((GraniteConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getDistributedDataFactory().getInstance();
 			if (gdd != null) {
 				gdd.removeCredentials();
 				gdd.removeCredentialsCharset();

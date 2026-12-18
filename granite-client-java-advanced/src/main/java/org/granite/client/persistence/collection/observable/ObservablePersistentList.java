@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -37,8 +37,9 @@ package org.granite.client.persistence.collection.observable;
 import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
+import java.util.List;
 
-import org.granite.client.collection.ObservableList;
+import org.granite.binding.collection.ObservableListWrapper;
 import org.granite.client.persistence.Loader;
 import org.granite.client.persistence.collection.PersistentCollection;
 import org.granite.client.persistence.collection.PersistentList;
@@ -47,12 +48,25 @@ import org.granite.client.persistence.collection.UnsafePersistentCollection;
 /**
  * @author William DRAI
  */
-public class ObservablePersistentList<E> extends ObservableList<E> implements UnsafePersistentCollection<PersistentList<E>> {
+public class ObservablePersistentList<E> extends ObservableListWrapper<E> implements UnsafePersistentCollection<List<E>> {
 	
     private static final long serialVersionUID = 1L;
 	
+	private final PersistentList<E> persistentList;
+	
+	public ObservablePersistentList() {
+		super(new PersistentList<E>());		
+		this.persistentList = (PersistentList<E>)getWrappedObservable();
+	}
+	
 	public ObservablePersistentList(PersistentList<E> persistentList) {
-		super(persistentList);
+		super(persistentList);		
+		this.persistentList = persistentList;
+	}
+	
+	@Override
+	public PersistentList<E> internalPersistentCollection() {
+		return persistentList;
 	}
 
 	@Override
@@ -76,8 +90,13 @@ public class ObservablePersistentList<E> extends ObservableList<E> implements Un
 	}
 
 	@Override
-	public void initialize() {
-		internalPersistentCollection().initialize();
+	public void initialize(List<E> list, final Initializer<List<E>> initializer) {
+		internalPersistentCollection().initialize(list, initializer != null ? initializer : new Initializer<List<E>>() {
+			@Override
+			public void initialize(List<E> list) {
+				addAll(list);
+			}
+		});
 	}
 
 	@Override
@@ -86,17 +105,17 @@ public class ObservablePersistentList<E> extends ObservableList<E> implements Un
 	}
 
 	@Override
-	public PersistentCollection clone(boolean uninitialize) {
+	public PersistentCollection<List<E>> clone(boolean uninitialize) {
 		return internalPersistentCollection().clone(uninitialize);
 	}
 
 	@Override
-	public Loader<PersistentCollection> getLoader() {
+	public Loader<List<E>> getLoader() {
 		return internalPersistentCollection().getLoader();
 	}
 
 	@Override
-	public void setLoader(Loader<PersistentCollection> loader) {
+	public void setLoader(Loader<List<E>> loader) {
 		internalPersistentCollection().setLoader(loader);
 	}
 
@@ -116,33 +135,28 @@ public class ObservablePersistentList<E> extends ObservableList<E> implements Un
 	}
 
     @Override
-    public void addListener(ChangeListener listener) {
+    public void addListener(ChangeListener<List<E>> listener) {
     	internalPersistentCollection().addListener(listener);
     }
 
     @Override
-    public void removeListener(ChangeListener listener) {
+    public void removeListener(ChangeListener<List<E>> listener) {
     	internalPersistentCollection().removeListener(listener);
     }
 
     @Override
-    public void addListener(InitializationListener listener) {
+    public void addListener(InitializationListener<List<E>> listener) {
     	internalPersistentCollection().addListener(listener);
     }
 
     @Override
-    public void removeListener(InitializationListener listener) {
+    public void removeListener(InitializationListener<List<E>> listener) {
     	internalPersistentCollection().removeListener(listener);
     }
 
 	@Override
-	public void withInitialized(InitializationCallback callback) {
+	public void withInitialized(InitializationCallback<List<E>> callback) {
 		internalPersistentCollection().withInitialized(callback);
-	}
-	
-	@Override
-	public PersistentList<E> internalPersistentCollection() {
-		return internalPersistentCollection();
 	}
 
 }

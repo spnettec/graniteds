@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -43,6 +43,14 @@ public class SessionDistributedDataFactory implements DistributedDataFactory {
 		
 		if (session == null) {
 			log.debug("Could not get distributed data, no session or session expired");
+			return null;
+		}
+		
+		try {
+			session.getAttribute("dummy_checkValid");
+		}
+		catch (IllegalStateException e) {
+			// Session already invalidated
 			return null;
 		}
 		

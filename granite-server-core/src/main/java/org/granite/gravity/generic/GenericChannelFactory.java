@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -22,14 +22,14 @@
 package org.granite.gravity.generic;
 
 import org.granite.gravity.AbstractChannelFactory;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 
 /**
  * @author William DRAI
  */
 public class GenericChannelFactory extends AbstractChannelFactory<GenericChannel> {
 	
-	public GenericChannelFactory(Gravity gravity) {
+	public GenericChannelFactory(GravityInternal gravity) {
 		super(gravity);
 	}
 

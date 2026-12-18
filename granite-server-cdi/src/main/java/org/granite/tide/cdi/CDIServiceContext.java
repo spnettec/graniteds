@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -49,6 +49,7 @@ import javax.inject.Inject;
 import javax.persistence.Entity;
 import javax.servlet.http.HttpSession;
 
+import org.granite.config.ConvertersConfig;
 import org.granite.config.GraniteConfig;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
@@ -65,6 +66,7 @@ import org.granite.tide.async.AsyncPublisher;
 import org.granite.tide.cdi.lazy.CDIInitializer;
 import org.granite.tide.data.DataContext;
 import org.granite.tide.data.DataUpdatePostprocessor;
+import org.granite.tide.data.DisableRemoteUpdates;
 import org.granite.tide.invocation.ContextEvent;
 import org.granite.tide.invocation.ContextResult;
 import org.granite.tide.invocation.ContextUpdate;
@@ -196,7 +198,7 @@ public class CDIServiceContext extends TideServiceContext {
      * @param componentName component name
      */
     @Override
-    public Object findComponent(String componentName, Class<?> componentClass) {
+    public Object findComponent(String componentName, Class<?> componentClass, String methodName) {
     	Bean<?> bean = findBean(componentName, componentClass);
     	if (bean == null)
     		return null;
@@ -210,7 +212,7 @@ public class CDIServiceContext extends TideServiceContext {
      * @param componentName component name
      */
     @Override
-    public Set<Class<?>> findComponentClasses(String componentName, Class<?> componentClass) {
+    public Set<Class<?>> findComponentClasses(String componentName, Class<?> componentClass, String methodName) {
     	Bean<?> bean = findBean(componentName, componentClass);
     	if (bean == null)
     	    return null;
@@ -386,7 +388,7 @@ public class CDIServiceContext extends TideServiceContext {
         // Initialize an empty data context
         DataContext.init();
         
-        DataUpdatePostprocessor dataUpdatePostprocessor = (DataUpdatePostprocessor)findComponent(null, DataUpdatePostprocessor.class);
+        DataUpdatePostprocessor dataUpdatePostprocessor = (DataUpdatePostprocessor)findComponent(null, DataUpdatePostprocessor.class, null);
         if (dataUpdatePostprocessor != null)
         	DataContext.get().setDataUpdatePostprocessor(dataUpdatePostprocessor);
         
@@ -423,9 +425,6 @@ public class CDIServiceContext extends TideServiceContext {
         else
             results = tideInvocation.getResults();
 
-    	DataContext dataContext = DataContext.get();
-		Object[][] updates = dataContext != null ? dataContext.getUpdates() : null;
-		
         Bean<?> bean = null;
         if (componentName != null || componentClass != null) {
             // Determines scope of component
@@ -454,12 +453,22 @@ public class CDIServiceContext extends TideServiceContext {
         ires.setScope(scope);
         ires.setRestrict(restrict);
         if (componentName != null || componentClass != null) {
-			Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass);
+			Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass, null);
 	    	if (isBeanAnnotationPresent(componentClasses, context.getMethod().getName(), context.getMethod().getParameterTypes(), BypassTideMerge.class))
 				ires.setMerge(false);
         }
         
-        ires.setUpdates(updates);
+        boolean enableUpdates = true;
+        if (componentName != null || componentClass != null) {
+			Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass, null);
+	    	if (isBeanAnnotationPresent(componentClasses, context.getMethod().getName(), context.getMethod().getParameterTypes(), DisableRemoteUpdates.class))
+	    		enableUpdates = false;
+        }
+    	if (enableUpdates) {
+	    	DataContext dataContext = DataContext.get();
+			Object[][] updates = dataContext != null ? dataContext.getUpdates() : null;
+	        ires.setUpdates(updates);
+    	}
         
         // Adds events in result object
         ires.setEvents(tideInvocation.getEvents());
@@ -590,7 +599,7 @@ public class CDIServiceContext extends TideServiceContext {
 	                        if (bean != null) {
 	                            Method setter = Reflections.getSetterMethod(bean.getClass(), path[path.length-1]);
 	                            Type type = setter.getParameterTypes()[0];
-	                            value = GraniteContext.getCurrentInstance().getGraniteConfig().getConverters().convert(update.getValue(), type);
+	                            value = ((ConvertersConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getConverters().convert(update.getValue(), type);
 	                            // Merge entities into current persistent context if needed
 	                            value = mergeExternal(value, previous);
 	                            Reflections.invoke(setter, bean, value);
@@ -639,7 +648,7 @@ public class CDIServiceContext extends TideServiceContext {
         	TideInvocation.get().lock();
 	        	
 	        GraniteConfig config = GraniteContext.getCurrentInstance().getGraniteConfig();
-	        ClassGetter classGetter = GraniteContext.getCurrentInstance().getGraniteConfig().getClassGetter();
+	        ClassGetter classGetter = ((GraniteConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getClassGetter();
 	        
 	        for (Map.Entry<ContextResult, Boolean> me : getResultsEval().entrySet()) {
 	            if (!me.getValue())

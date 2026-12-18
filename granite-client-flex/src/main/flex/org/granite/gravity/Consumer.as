@@ -1,6 +1,6 @@
 /*
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -27,6 +27,7 @@ package org.granite.gravity {
     import mx.messaging.events.MessageEvent;
     import mx.messaging.messages.AbstractMessage;
     import mx.messaging.messages.AcknowledgeMessage;
+    import mx.messaging.messages.AsyncMessage;
     import mx.messaging.messages.AsyncMessage;
     import mx.messaging.messages.CommandMessage;
     import mx.messaging.messages.ErrorMessage;
@@ -123,6 +124,17 @@ package org.granite.gravity {
             if (_subscriptionId)
                 message.headers[AbstractMessage.DESTINATION_CLIENT_ID_HEADER] = _subscriptionId;
             internalSend(message);
+        }
+
+        public function reply(msg:IMessage, reply:AsyncMessage) {
+            reply.destination = msg.destination;
+            reply.clientId = msg.clientId;
+            reply.correlationId = msg.messageId;
+            if (topic != null)
+                reply.headers[AsyncMessage.SUBTOPIC_HEADER] = topic;
+            if (_subscriptionId)
+                reply.headers[AbstractMessage.DESTINATION_CLIENT_ID_HEADER] = _subscriptionId;
+            internalSend(reply);
         }
 
 

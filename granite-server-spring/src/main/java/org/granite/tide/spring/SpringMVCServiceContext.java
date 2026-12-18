@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,8 +21,11 @@
  */
 package org.granite.tide.spring;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Hashtable;
@@ -35,28 +38,41 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletRequestWrapper;
 import javax.servlet.http.HttpServletResponse;
 
+import org.granite.config.ConvertersConfig;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.amf.io.convert.Converter;
-import org.granite.messaging.amf.io.util.ClassGetter;
 import org.granite.messaging.service.ServiceException;
 import org.granite.messaging.service.ServiceInvocationContext;
 import org.granite.messaging.webapp.HttpGraniteContext;
+import org.granite.messaging.webapp.ServletGraniteContext;
+import org.granite.spring.ServerFilter;
 import org.granite.tide.IInvocationCall;
 import org.granite.tide.IInvocationResult;
 import org.granite.tide.annotations.BypassTideMerge;
 import org.granite.tide.data.DataContext;
+import org.granite.tide.data.DisableRemoteUpdates;
 import org.granite.tide.invocation.ContextUpdate;
 import org.granite.tide.invocation.InvocationCall;
 import org.granite.tide.invocation.InvocationResult;
 import org.granite.util.TypeUtil;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpInputMessage;
+import org.springframework.http.HttpOutputMessage;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.web.bind.ServletRequestDataBinder;
 import org.springframework.web.context.request.WebRequestInterceptor;
 import org.springframework.web.servlet.HandlerAdapter;
+import org.springframework.web.servlet.HandlerExecutionChain;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.handler.WebRequestHandlerInterceptorAdapter;
 import org.springframework.web.servlet.mvc.Controller;
@@ -88,14 +104,8 @@ public class SpringMVCServiceContext extends SpringServiceContext {
     @Override
     public Object adjustInvokee(Object instance, String componentName, Set<Class<?>> componentClasses) {
     	for (Class<?> componentClass : componentClasses) {
-	    	if (componentClass.isAnnotationPresent(org.springframework.stereotype.Controller.class)) {
-	    		return new AnnotationMethodHandlerAdapter() {
-	    			@Override
-	    			protected ServletRequestDataBinder createBinder(HttpServletRequest request, Object target, String objectName) throws Exception {
-	    				return new ControllerRequestDataBinder(request, target, objectName);
-	    			}
-	    		};
-	    	}
+	    	if (componentClass.isAnnotationPresent(org.springframework.stereotype.Controller.class))
+	    		return new ControllerMethodHandlerAdapter();
     	}
     	if (Controller.class.isInstance(instance) || (componentName != null && componentName.endsWith("Controller")))
     		return new SimpleControllerHandlerAdapter();
@@ -103,16 +113,125 @@ public class SpringMVCServiceContext extends SpringServiceContext {
     	return instance;
     }
     
+    @Override
+    protected Object internalFindComponent(final String componentName, final Class<?> componentClass, final String componentPath) {
+    	try {
+    		return super.internalFindComponent(componentName, componentClass, componentPath);
+    	}
+    	catch (NoSuchBeanDefinitionException nsbde) {
+    		if (componentPath == null)
+    			return null;
+    		
+    		boolean grails = springContext.getClass().getName().indexOf("Grails") > 0;
+    		String controllerName = componentName;
+    		String controllerPath = null;
+	    	if (componentName != null && componentName.endsWith("Controller")) {
+	    		if (grails) {
+	    			int idx = componentName.lastIndexOf(".");
+	    			controllerName = idx > 0 
+	    				? componentName.substring(0, idx+1) + componentName.substring(idx+1, idx+2).toUpperCase() + componentName.substring(idx+2)
+	    				: componentName.substring(0, 1).toUpperCase() + componentName.substring(1);
+	    				
+	    			controllerPath = idx > 0
+	    				? componentName.substring(idx+1, componentName.length()-"Controller".length())
+	    				: componentName.substring(0, componentName.length()-"Controller".length());
+	    		}
+	    		else {
+	    			controllerName = componentName;
+	    			controllerPath = componentName.substring(0, componentName.length()-"Controller".length());
+	    		}
+	    	}
+	    	else if (componentName != null)
+	    		controllerPath = componentName;
+    		
+    		final HttpServletRequest request = ((ServletGraniteContext)GraniteContext.getCurrentInstance()).getRequest();
+    		final String requestPath = "/" + controllerPath + "/" + componentPath;
+    		
+    		HttpServletRequestWrapper wrappedRequest = new HttpServletRequestWrapper(request) {
+    			@Override
+    			public String getRequestURI() {
+    				return request.getContextPath() + requestPath;
+    			}    			
+    			@Override
+    			public String getServletPath() {
+    				return requestPath;
+    			}
+    		};
+    		
+    		if (!grails) {
+				try {
+					for (HandlerMapping handlerMapping : springContext.getBeansOfType(HandlerMapping.class).values()) {
+		    			Object handler = handlerMapping.getHandler(wrappedRequest);
+		    			handler = unwrapHandler(handler);
+		    			if (handler != null && !(handler instanceof ServerFilter))
+		    				return handler;
+					}
+	    		}
+				catch (Exception e) {
+					// Ignore or not ignore ?
+					log.warn(e, "Could not find handler mapping for path " + componentPath);
+				}
+    		}
+			// Grails controller lookup
+    		else if (componentName != null && componentName.endsWith("Controller")) {
+	    		try {
+	    			Object controller = springContext.getBean(controllerName);
+	    			
+	    			try {
+		    			Object grailsApp = springContext.getBean("grailsApplication");
+		    			Object controllerClass = grailsApp.getClass().getMethod("getArtefactForFeature", String.class, Object.class).invoke(grailsApp, "Controller", requestPath);
+		    			
+		    			request.setAttribute("org.codehaus.groovy.grails.GRAILS_CONTROLLER_CLASS", controllerClass);
+		    			request.setAttribute("org.codehaus.groovy.grails.GRAILS_CONTROLLER_CLASS_AVAILABLE", true);
+	    			}
+	    			catch (Exception e) {
+	    				log.warn(e, "Could not find controller class");
+	    			}
+	    			
+	    			return controller;
+	    		}
+	        	catch (NoSuchBeanDefinitionException nexc2) {
+	        	}
+	    	}
+    	}
+    	
+    	return null;    	
+    }
+    
+    
+    private static final Class<?> handlerMethodClass;    
+    static {
+    	Class<?> c = null;
+    	try {
+    		c = TypeUtil.forName("org.springframework.web.method.HandlerMethod");
+    	}
+    	catch (Exception e) {
+    	}
+		handlerMethodClass = c;
+    }
+    
+    private static Object unwrapHandler(Object handler) throws Exception {
+		if (handler instanceof HandlerExecutionChain)
+			handler = ((HandlerExecutionChain)handler).getHandler();
+		if (handlerMethodClass != null && handlerMethodClass.isInstance(handler))
+			handler = handlerMethodClass.getMethod("getBean").invoke(handler);
+		
+		return handler;
+    }
+    
+    
     
     private static final String SPRINGMVC_BINDING_ATTR = "__SPRINGMVC_LOCAL_BINDING__";
     
-    @Override
+    @SuppressWarnings("unchecked")
+	@Override
     public Object[] beforeMethodSearch(Object instance, String methodName, Object[] args) {
     	if (instance instanceof HandlerAdapter) {
     		boolean grails = getSpringContext().getClass().getName().indexOf("Grails") > 0;
     		
     		String componentName = (String)args[0];
     		String componentClassName = (String)args[1];
+    		String componentPath = (String)args[2];
             Class<?> componentClass = null;
             try {
     	        if (componentClassName != null)
@@ -121,23 +240,32 @@ public class SpringMVCServiceContext extends SpringServiceContext {
             catch (ClassNotFoundException e) {
             	throw new ServiceException("Component class not found " + componentClassName, e);
             }
-    		Object component = findComponent(componentName, componentClass);
-    		Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass);
+    		Object component = findComponent(componentName, componentClass, componentPath);
+    		Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass, componentPath);
     		Object handler = component;
     		if (grails && componentName.endsWith("Controller")) {
     			// Special handling for Grails controllers
     			handler = springContext.getBean("mainSimpleController");
     		}
-    		HttpGraniteContext context = (HttpGraniteContext)GraniteContext.getCurrentInstance();
-    		@SuppressWarnings("unchecked")
-    		Map<String, Object> requestMap = (args[3] != null && args[3] instanceof Object[] && ((Object[])args[3]).length >= 1 && ((Object[])args[3]).length <= 2 && ((Object[])args[3])[0] instanceof Map) 
-    			? (Map<String, Object>)((Object[])args[3])[0] 
-    			: null;
+    		ServletGraniteContext context = (ServletGraniteContext)GraniteContext.getCurrentInstance();
+    		Map<String, Object> requestMap = null;
     		boolean localBinding = false;
-    		if (args[3] != null && args[3] instanceof Object[] && ((Object[])args[3]).length == 2 
-    				&& ((Object[])args[3])[0] instanceof Map<?, ?> && ((Object[])args[3])[1] instanceof Boolean)
-    			localBinding = (Boolean)((Object[])args[3])[1];
-    		context.getRequestMap().put(SPRINGMVC_BINDING_ATTR, localBinding);
+    		Object requestBody = null;
+    		if (args[3] != null && args[3] instanceof Object[]) {
+	    		Object[] params = (Object[])args[3];
+	    		if (params.length >= 1 && params.length <= 2 && params[params.length-1] instanceof Map<?, ?>) {
+	    			requestMap = (Map<String, Object>)params[params.length-1];
+	    			if (params.length == 2)
+	    				requestBody = params[0];
+	    		}
+	    		else if (params.length >= 2 && params.length <= 3 && params[params.length-2] instanceof Map<?, ?> && params[params.length-1] instanceof Boolean) {
+	    			requestMap = (Map<String, Object>)params[params.length-2];
+	    			localBinding = (Boolean)params[params.length-1];
+	    			if (params.length == 3)
+	    				requestBody = params[0];
+	    		}
+	    		context.getRequestMap().put(SPRINGMVC_BINDING_ATTR, localBinding);
+    		}
     		
     		Map<String, Object> valueMap = null;
     		if (args[4] instanceof InvocationCall) {
@@ -153,7 +281,6 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 	    				if (cClass.isInterface())
 	    					continue;
 		    			Method m = cClass.getDeclaredMethod("getProperty", String.class);
-		    			@SuppressWarnings("unchecked")
 		    			Map<String, Object> map = (Map<String, Object>)m.invoke(component, "params");
 		    			if (requestMap != null)
 		    				map.putAll(requestMap);
@@ -165,7 +292,7 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 	    			// Ignore, probably not a Grails controller
 	    		}
     		}
-     		ControllerRequestWrapper rw = new ControllerRequestWrapper(grails, context.getRequest(), componentName, (String)args[2], requestMap, valueMap);
+     		ControllerRequestWrapper rw = new ControllerRequestWrapper(grails, context.getRequest(), componentName, (String)args[2], requestBody, requestMap, valueMap);
     		return new Object[] { "handle", new Object[] { rw, context.getResponse(), handler }};
     	}
     	
@@ -180,7 +307,7 @@ public class SpringMVCServiceContext extends SpringServiceContext {
     	if (componentName == null)
     		return;
     	
-		Object component = findComponent(componentName, componentClass);
+		Object component = findComponent(componentName, componentClass, null);
 		
 		if (context.getBean() instanceof HandlerAdapter) {
 			// In case of Spring controllers, call interceptors
@@ -195,7 +322,7 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 	        for (int i = 0; i < interceptorNames.length; i++)
 	            interceptors[j++] = (HandlerInterceptor)webContext.getBean(interceptorNames[i]);
 	        
-			HttpGraniteContext graniteContext = (HttpGraniteContext)GraniteContext.getCurrentInstance();
+			ServletGraniteContext graniteContext = (ServletGraniteContext)GraniteContext.getCurrentInstance();
 			
 			graniteContext.getRequestMap().put(HandlerInterceptor.class.getName(), interceptors);
 			
@@ -211,7 +338,7 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 		}
     }
     
-
+    
     @Override
     @SuppressWarnings("unchecked")
     public IInvocationResult postCall(ServiceInvocationContext context, Object result, String componentName, Class<?> componentClass) {
@@ -219,7 +346,7 @@ public class SpringMVCServiceContext extends SpringServiceContext {
     	
     	Object component = null;
     	if (componentName != null && context.getBean() instanceof HandlerAdapter) {
-			component = findComponent(componentName, componentClass);
+			component = findComponent(componentName, componentClass, null);
 			
 			HttpGraniteContext graniteContext = (HttpGraniteContext)GraniteContext.getCurrentInstance();
 			
@@ -271,7 +398,7 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 			if (grails) {
 				// Special handling for Grails controllers: get flash content
 				try {
-		    		Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass);
+		    		Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass, null);
 		    		for (Class<?> cClass : componentClasses) {
 		    			if (cClass.isInterface())
 		    				continue;
@@ -293,9 +420,6 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 			}
     	}
 		
-    	DataContext dataContext = DataContext.get();
-		Object[][] updates = dataContext != null ? dataContext.getUpdates() : null;
-		
         InvocationResult ires = new InvocationResult(result, results);
         if (component == null)
         	component = context.getBean();
@@ -306,7 +430,12 @@ public class SpringMVCServiceContext extends SpringServiceContext {
     			ires.setMerge(false);
     	}
     	
-        ires.setUpdates(updates);
+    	if (!isBeanAnnotationPresent(component, DisableRemoteUpdates.class) && 
+        		!isBeanMethodAnnotationPresent(component, context.getMethod().getName(), context.getMethod().getParameterTypes(), DisableRemoteUpdates.class)) {
+        	DataContext dataContext = DataContext.get();
+    		Object[][] updates = dataContext != null ? dataContext.getUpdates() : null;
+            ires.setUpdates(updates);
+    	}
         
         return ires;
     }
@@ -316,7 +445,7 @@ public class SpringMVCServiceContext extends SpringServiceContext {
     	if (componentName != null && context.getBean() instanceof HandlerAdapter) {
 			HttpGraniteContext graniteContext = (HttpGraniteContext)GraniteContext.getCurrentInstance();
 			
-			Object component = findComponent(componentName, componentClass);
+			Object component = findComponent(componentName, componentClass, null);
 			
 			HandlerInterceptor[] interceptors = (HandlerInterceptor[])graniteContext.getRequestMap().get(HandlerInterceptor.class.getName());
 	
@@ -340,35 +469,73 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 			}
 		}
     }
-
     
     
-    private class ControllerRequestWrapper extends HttpServletRequestWrapper {
-    	private String componentName = null;
-    	private String methodName = null;
-    	private Map<String, Object> requestMap = null;
-    	private Map<String, Object> valueMap = null;
+    private class ControllerMethodHandlerAdapter extends AnnotationMethodHandlerAdapter {
     	
-		public ControllerRequestWrapper(boolean grails, HttpServletRequest request, String componentName, String methodName, Map<String, Object> requestMap, Map<String, Object> valueMap) {
+    	public ControllerMethodHandlerAdapter() {
+			HttpMessageConverter<?>[] messageConverters = new HttpMessageConverter<?>[getMessageConverters().length+1];
+			System.arraycopy(getMessageConverters(), 0, messageConverters, 0, getMessageConverters().length);
+			messageConverters[messageConverters.length-1] = new ControllerRequestBodyConverter();
+			setMessageConverters(messageConverters);
+		}
+    	
+		@Override
+		protected ServletRequestDataBinder createBinder(HttpServletRequest request, Object target, String objectName) throws Exception {
+			return new ControllerRequestDataBinder(request, target, objectName);
+		}
+		
+		@Override
+		protected HttpInputMessage createHttpInputMessage(HttpServletRequest request) throws Exception {
+			return new ControllerInputMessage(request);
+		}
+
+		@Override
+		protected ModelAndView invokeHandlerMethod(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+			return super.invokeHandlerMethod(request, response, handler);
+		}
+	}
+    
+    private static final MediaType REQUEST_BODY_TYPE = new MediaType("application", "x-graniteds-springmvc");
+    
+	private class ControllerRequestWrapper extends HttpServletRequestWrapper {
+    	private final String componentName;
+    	private final String componentPath;
+    	private final Object requestBody;
+    	private final Map<String, Object> requestMap;
+    	private final Map<String, Object> valueMap;
+    	private final boolean localBinding;
+    	
+		public ControllerRequestWrapper(boolean grails, HttpServletRequest request, String componentName, String componentPath, Object requestBody, Map<String, Object> requestMap, Map<String, Object> valueMap) {
 			super(request);
-			this.componentName = componentName.substring(0, componentName.length()-"Controller".length());
-			if (this.componentName.indexOf(".") > 0)
-				this.componentName = this.componentName.substring(this.componentName.lastIndexOf(".")+1);
-			if (grails)
-				this.componentName = this.componentName.substring(0, 1).toLowerCase() + this.componentName.substring(1);
-			this.methodName = methodName;
+			this.componentName = componentName;
+			if (grails && componentName.endsWith("Controller") && componentName.lastIndexOf(".") > 0)
+				this.componentPath = "/" + componentName.substring(componentName.lastIndexOf(".")+1, componentName.length()-"Controller".length()) + "/" + componentPath;
+			else
+				this.componentPath = "/" + (componentName.endsWith("Controller") ? componentName.substring(0, componentName.length()-"Controller".length()) : componentName) + "/" + componentPath;
+			this.requestBody = requestBody;
 			this.requestMap = requestMap;
 			this.valueMap = valueMap;
+			this.localBinding = Boolean.TRUE.equals(request.getAttribute(SPRINGMVC_BINDING_ATTR));
 		}
     	
 		@Override
 		public String getRequestURI() {
-			return getContextPath() + "/" + componentName + "/" + methodName;
+			return getContextPath() + componentPath;
+		}
+		
+		@Override
+		public String getContentType() {
+			return REQUEST_BODY_TYPE.toString();
 		}
 		
 		@Override
 		public String getServletPath() {
-			return "/" + componentName + "/" + methodName;
+			return componentPath;
+		}
+		
+		public Object getRequestBody() {
+			return requestBody;
 		}
 		
 		public Object getRequestValue(String key) {
@@ -376,7 +543,12 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 		}
 		
 		public Object getBindValue(String key) {
-			return valueMap != null ? valueMap.get(key) : null;
+			if (valueMap == null)
+				return null;
+			
+			return localBinding && valueMap.containsKey(componentName + "." + key)
+					? valueMap.get(componentName + "." + key)
+					: valueMap.get(key);
 		}
 		
 		@Override
@@ -408,13 +580,65 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 				ht.putAll(requestMap);
 			return ht.keys();
 		}
+    }    
+    
+    private class ControllerRequestBodyConverter implements HttpMessageConverter<Object> {
+    	
+		@Override
+		public boolean canRead(Class<?> clazz, MediaType mediaType) {
+			return mediaType.equals(REQUEST_BODY_TYPE);
+		}
+		
+		@Override
+		public boolean canWrite(Class<?> clazz, MediaType mediaType) {
+			return false;
+		}
+		
+		@Override
+		public List<MediaType> getSupportedMediaTypes() {
+			return Collections.singletonList(REQUEST_BODY_TYPE);
+		}
+		
+		@Override
+		public Object read(Class<? extends Object> clazz, HttpInputMessage inputMessage) throws IOException, HttpMessageNotReadableException {
+			return ((ControllerInputMessage)inputMessage).getWrappedBody();
+		}
+		
+		@Override
+		public void write(Object t, MediaType contentType, HttpOutputMessage outputMessage) throws IOException, HttpMessageNotWritableException {
+		}
     }
     
-    
+    private class ControllerInputMessage implements HttpInputMessage {
+
+    	private final ControllerRequestWrapper wrapper;
+    	private final HttpHeaders headers = new HttpHeaders();
+    	
+    	public ControllerInputMessage(ServletRequest request) {
+    		this.wrapper = (ControllerRequestWrapper)request;
+    		headers.add("Content-Type", REQUEST_BODY_TYPE.toString());
+    	}
+    	
+		@Override
+		public HttpHeaders getHeaders() {
+			return headers;
+		}
+
+		@Override
+		public InputStream getBody() throws IOException {
+			return null;
+		}
+		
+		public Object getWrappedBody() {
+			return wrapper.getRequestBody();
+		}
+    	
+    }
+        
     private class ControllerRequestDataBinder extends ServletRequestDataBinder {
     	
-    	private ControllerRequestWrapper wrapper = null;
-    	private Object target = null;
+    	private final ControllerRequestWrapper wrapper;
+    	private Object target;
 
 		public ControllerRequestDataBinder(ServletRequest request, Object target, String objectName) {
 			super(target, objectName);
@@ -423,16 +647,15 @@ public class SpringMVCServiceContext extends SpringServiceContext {
 		}
 		
 		private Object getBindValue(boolean request, Class<?> requiredType) {
-			GraniteContext context = GraniteContext.getCurrentInstance();
-			ClassGetter classGetter = context.getGraniteConfig().getClassGetter();
+			ConvertersConfig config = GraniteContext.getCurrentInstance().getGraniteConfig();
 			Object value = request ? wrapper.getRequestValue(getObjectName()) : wrapper.getBindValue(getObjectName());
 			if (requiredType != null) {
-				Converter converter = context.getGraniteConfig().getConverters().getConverter(value, requiredType);
+				Converter converter = config.getConverters().getConverter(value, requiredType);
 				if (converter != null)
 					value = converter.convert(value, requiredType);
 			}
 			if (value != null && !request)
-				return SpringMVCServiceContext.this.mergeExternal(classGetter, value, null, null, null);
+				return SpringMVCServiceContext.this.mergeExternal(value, null);
 			return value;
 		}
 

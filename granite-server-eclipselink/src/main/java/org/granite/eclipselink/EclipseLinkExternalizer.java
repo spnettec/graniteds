@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -45,7 +45,7 @@ import org.eclipse.persistence.indirection.IndirectMap;
 import org.eclipse.persistence.indirection.IndirectSet;
 import org.eclipse.persistence.indirection.ValueHolderInterface;
 import org.granite.collections.BasicMap;
-import org.granite.config.GraniteConfig;
+import org.granite.config.ConvertersConfig;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.amf.io.convert.Converters;
@@ -109,8 +109,8 @@ public class EclipseLinkExternalizer extends DefaultExternalizer {
         }
         // Regural @Entity or @MappedSuperclass
         else {
-            GraniteConfig config = GraniteContext.getCurrentInstance().getGraniteConfig();
-
+            ConvertersConfig config = GraniteContext.getCurrentInstance().getGraniteConfig();
+            
             Converters converters = config.getConverters();
             ClassGetter classGetter = config.getClassGetter();
             Class<?> oClass = classGetter.getClass(o);
@@ -127,7 +127,7 @@ public class EclipseLinkExternalizer extends DefaultExternalizer {
                     Object value = in.readObject();
 
                     if (value instanceof ValueHolderInterface) {
-                        topLinkFields.get("_persistence_" + field.getName() + "_vh").setProperty(o, value, false);
+                        topLinkFields.get("_persistence_" + field.getName() + "_vh").setValue(o, value, false);
                     }
                     else if (!(field instanceof MethodProperty && field.isAnnotationPresent(Include.class, true))) { 
                         if (value instanceof AbstractExternalizablePersistentCollection)
@@ -137,7 +137,7 @@ public class EclipseLinkExternalizer extends DefaultExternalizer {
                             value = converters.convert(value, targetType);
                         }
                         
-                        field.setProperty(o, value, false);
+                        field.setValue(o, value, false);
                     }
                 }
             }
@@ -196,7 +196,7 @@ public class EclipseLinkExternalizer extends DefaultExternalizer {
     @Override
     public void writeExternal(Object o, ObjectOutput out) throws IOException, IllegalAccessException {
 
-        ClassGetter classGetter = GraniteContext.getCurrentInstance().getGraniteConfig().getClassGetter();
+        ClassGetter classGetter = ((ConvertersConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getClassGetter();
         Class<?> oClass = classGetter.getClass(o);
 
         if (o instanceof EclipseLinkProxy) {        	
@@ -240,7 +240,7 @@ public class EclipseLinkExternalizer extends DefaultExternalizer {
                         out.writeObject(proxy);
                     }
                     else {
-                        Object value = field.getProperty(o);
+                        Object value = field.getValue(o);
         
                         // Persistent collections & maps.
                         if (value instanceof IndirectContainer)
@@ -253,7 +253,7 @@ public class EclipseLinkExternalizer extends DefaultExternalizer {
                     }
                 }
                 else {
-                    ValueHolderInterface vh = (ValueHolderInterface)field.getProperty(o);
+                    ValueHolderInterface vh = (ValueHolderInterface)field.getValue(o);
                     if (vh != null && !vh.isInstantiated())
                         lazyFieldNames.add(field.getName().substring("_persistence_".length(), field.getName().length()-3));
                 }

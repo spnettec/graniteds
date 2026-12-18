@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -64,11 +64,43 @@ public class TideResponders {
 			return mergeWith;
 		}
 	}
+	
+	private static class LambdaTideResponder<T> implements TideMergeResponder<T> {
+		
+		private final TideResultHandler<T> resultHandler;
+		private final TideFaultHandler faultHandler;
+		private final T mergeWith;
+		
+		public LambdaTideResponder(TideResultHandler<T> resultHandler, TideFaultHandler faultHandler, T mergeWith) {
+			this.resultHandler = resultHandler;
+			this.faultHandler = faultHandler;
+			this.mergeWith = mergeWith;
+		}
+		
+		@Override
+		public final void result(TideResultEvent<T> event) {
+			if (resultHandler != null)
+				resultHandler.call(event);
+		}
+
+		@Override
+		public final void fault(TideFaultEvent event) {
+			if (faultHandler != null)
+				faultHandler.call(event);
+		}
+		
+		@Override
+		public T getMergeResultWith() {
+			return mergeWith;
+		}
+
+	}
+
 
     /**
      * Create an empty responder which does not implement any operation
      * @param <T> expected result type
-     * @return a new responder
+     * @return a new empty responder
      */
 	public static <T> TideResponder<T> noop() {
 		return new EmptyTideResponder<T>(null);
@@ -82,6 +114,61 @@ public class TideResponders {
      */
 	public static <T> TideMergeResponder<T> mergeWith(T mergeWith) {
 		return new EmptyTideResponder<T>(mergeWith);
+	}
+	
+    /**
+     * Create an responder from a lambda for the result handler
+     * @param resultHandler result handler
+     * @param <T> expected result type
+     * @return a new responder
+     */
+	public static <T> TideMergeResponder<T> of(TideResultHandler<T> resultHandler) {
+		return new LambdaTideResponder<T>(resultHandler, null, null);
+	}
+	
+    /**
+     * Create an responder from a lambda for the fault handler
+     * @param mergeWith object to merge the result with
+     * @param faultHandler fault handler
+     * @param <T> expected result type
+     * @return a new responder
+     */
+	public static <T> TideMergeResponder<T> mergeWith(T mergeWith, TideFaultHandler faultHandler) {
+		return new LambdaTideResponder<T>(null, faultHandler, mergeWith);
+	}
+	
+    /**
+     * Create an responder from a lambda for the result handler
+     * @param resultHandler result handler
+     * @param mergeWith object to merge the result with
+     * @param <T> expected result type
+     * @return a new responder
+     */
+	public static <T> TideMergeResponder<T> mergeWith(TideResultHandler<T> resultHandler, T mergeWith) {
+		return new LambdaTideResponder<T>(resultHandler, null, mergeWith);
+	}
+	
+    /**
+     * Create an responder from a lambda for the result handler and the fault handler
+     * @param resultHandler result handler
+     * @param faultHandler fault handler
+     * @param <T> expected result type
+     * @return a new responder
+     */
+	public static <T> TideMergeResponder<T> of(TideResultHandler<T> resultHandler, TideFaultHandler faultHandler) {
+		return new LambdaTideResponder<T>(resultHandler, faultHandler, null);
+	}
+	
+    /**
+     * Create an responder from a lambda for the result and fault handler
+     * @param resultHandler result handler
+     * @param mergeWith object to merge the result with
+     * @param faultHandler fault handler
+     * @param <T> expected result type
+     * @return a new responder
+     */
+	public static <T> TideMergeResponder<T> mergeWith(TideResultHandler<T> resultHandler, T mergeWith, TideFaultHandler faultHandler) {
+		return new LambdaTideResponder<T>(resultHandler, faultHandler, mergeWith);
 	}
 
 }

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -56,8 +56,8 @@ public class PersistentSet<E> extends AbstractPersistentSimpleCollection<E, Set<
 	}
 	
 	@Override
-	public void doInitialize() {
-		init(new HashSet<E>(), null, false);
+	public void doInitialize(Set<E> set, boolean empty) {
+		init(empty ? new HashSet<E>() : set, null, false);
 	}
 
 	@SuppressWarnings("unchecked")

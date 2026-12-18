@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -133,11 +133,19 @@ public class DataContext {
     }
     
     public static void addUpdate(EntityUpdateType type, Object entity) {
-    	addUpdate(type, entity, 0);    	
+    	addUpdate(type, entity, entity, 0);    	
     }
     public static void addUpdate(EntityUpdateType type, Object entity, int priority) {
+    	addUpdate(type, entity, entity, priority);    	
+    }
+    public static void addUpdate(EntityUpdateType type, Object entity, Object source) {
+    	addUpdate(type, entity, source, 0);    	
+    }
+    public static void addUpdate(EntityUpdateType type, Object entity, Object source, int priority) {
     	DataContext dc = get();
     	if (dc != null && dc.dataDispatcher != null) {
+    		if (entity instanceof Class<?>)
+    			entity = ((Class<?>)entity).getName();
     		for (EntityUpdate update : dc.dataUpdates) {
     			if (update.type.equals(type) && update.entity.equals(entity)) {
     				if (update.priority < priority)
@@ -145,7 +153,7 @@ public class DataContext {
     				return;
     			}
     		}
-    		dc.dataUpdates.add(new EntityUpdate(type, entity, priority));
+    		dc.dataUpdates.add(new EntityUpdate(type, entity, source, priority));
     		dc.updates = null;
     	}
     }
@@ -187,30 +195,37 @@ public class DataContext {
     public enum EntityUpdateType {
     	PERSIST,
     	UPDATE,
-    	REMOVE
+    	REMOVE,
+    	REFRESH
     }
     
     public static class EntityUpdate implements Comparable<EntityUpdate> {
     	public EntityUpdateType type;
     	public Object entity;
+    	public Object source;
     	public int priority = 0;
 
-    	public EntityUpdate(EntityUpdateType type, Object entity, int priority) {
+    	public EntityUpdate(EntityUpdateType type, Object entity, Object source, int priority) {
     		this.type = type;
     		this.entity = entity;
+    		this.source = source;
     		this.priority = priority;
     	}
 
+		@SuppressWarnings("unchecked")
 		public int compareTo(EntityUpdate u) {
 			if (type.ordinal() != u.type.ordinal())
 				return type.ordinal() - u.type.ordinal();
-		    if (!entity.equals(u.entity))
+		    if (!entity.equals(u.entity)) {
+		    	if (entity.getClass().equals(u.entity.getClass()) && Comparable.class.isAssignableFrom(entity.getClass()))
+		    		return ((Comparable<Object>)entity).compareTo(u.entity);
 		        return Math.abs(entity.hashCode()) - Math.abs(u.entity.hashCode()); // hashCode can be negative !!!
+		    }
 	        return priority - u.priority;
 		}
 		
 		public Object[] toArray() {
-			return new Object[] { type.name(), entity };
+			return new Object[] { type.name(), entity, source };
 		}
     }
     

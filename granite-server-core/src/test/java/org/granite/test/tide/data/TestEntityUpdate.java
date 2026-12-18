@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -43,7 +43,7 @@ public class TestEntityUpdate {
             for (int i = 0; i < 10000; i++) {
                 EntityUpdateType type = EntityUpdateType.UPDATE;
                 Object entity = random.nextBoolean() ? new Patient(random.nextLong(), 0L, UUIDUtil.randomUUID()) : new Medication(random.nextLong(), 0L, UUIDUtil.randomUUID());
-                updates.add(new EntityUpdate(type, entity, 0));
+                updates.add(new EntityUpdate(type, entity, entity, 0));
             }
 
             try {

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -84,6 +84,10 @@ public class MockJavaFXGroovyConfiguration implements JavaAs3GroovyConfiguration
 	@Override
 	public As3TypeFactory getAs3TypeFactory() {
 		return as3TypeFactory;
+	}
+	
+	public void setAs3TypeFactory(As3TypeFactory typeFactory) {
+		this.as3TypeFactory = typeFactory;
 	}
 
 	private List<PackageTranslator> translators = new ArrayList<PackageTranslator>();

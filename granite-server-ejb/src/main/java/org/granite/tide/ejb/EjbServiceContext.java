@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -49,6 +49,7 @@ import org.granite.tide.TideServiceContext;
 import org.granite.tide.annotations.BypassTideMerge;
 import org.granite.tide.async.AsyncPublisher;
 import org.granite.tide.data.DataContext;
+import org.granite.tide.data.DisableRemoteUpdates;
 import org.granite.tide.data.JPAPersistenceManager;
 import org.granite.tide.invocation.ContextEvent;
 import org.granite.tide.invocation.ContextUpdate;
@@ -161,7 +162,7 @@ public class EjbServiceContext extends TideServiceContext  {
 		name = name.substring(0, 1).toLowerCase() + name.substring(1);
 		if (name.endsWith("Bean"))
 			name = name.substring(0, name.length() - "Bean".length());
-		Object invokee = findComponent(name, null);
+		Object invokee = findComponent(name, null, null);
 		method = invokee.getClass().getMethod(method.getName(), method.getParameterTypes());
 		return method.invoke(invokee, args);
     }
@@ -170,13 +171,15 @@ public class EjbServiceContext extends TideServiceContext  {
     	return remoteObservers;
     }
     
-    /* (non-Javadoc)
-	 * @see org.granite.tide.ejb.EJBServiceContextIntf#findComponent(java.lang.String)
-	 */
     @Override
-    public Object findComponent(String componentName, Class<?> componentClass) {
+    public Object findComponent(String componentName, Class<?> componentClass, String methodName) {
     	if ("identity".equals(componentName))
     		return identity;
+    	
+    	if (componentName == null && componentClass != null) {
+        	log.error("Typed component lookup not supported for EJBs (requested class: " + componentClass + ")");
+            throw new ServiceException("Typed component lookup not supported for EJBs (requested class: " + componentClass + ")");
+    	}
     	
         EjbComponent component = ejbLookupCache.get(componentName);
         if (component != null)
@@ -244,11 +247,8 @@ public class EjbServiceContext extends TideServiceContext  {
         }
     }
     
-    /* (non-Javadoc)
-	 * @see org.granite.tide.ejb.EJBServiceContextIntf#findComponentClass(java.lang.String)
-	 */
     @Override
-    public Set<Class<?>> findComponentClasses(String componentName, Class<?> componentClass) {
+    public Set<Class<?>> findComponentClasses(String componentName, Class<?> componentClass, String methodName) {
     	if ("identity".equals(componentName)) {
     		Set<Class<?>> classes = new HashSet<Class<?>>(1);
     		classes.add(EjbIdentity.class);
@@ -257,7 +257,7 @@ public class EjbServiceContext extends TideServiceContext  {
     	
         EjbComponent component = ejbLookupCache.get(componentName);
         if (component == null)
-            findComponent(componentName, componentClass);
+            findComponent(componentName, componentClass, methodName);
         return ejbLookupCache.get(componentName).ejbClasses;
     }
 
@@ -270,9 +270,6 @@ public class EjbServiceContext extends TideServiceContext  {
         return s.substring(0, 1).toUpperCase() + s.substring(1);
     }
     
-    /* (non-Javadoc)
-	 * @see org.granite.tide.ejb.EJBServiceContextIntf#prepareCall(org.granite.messaging.service.ServiceInvocationContext, org.granite.tide.IInvocationCall, java.lang.String)
-	 */
     @Override
     public void prepareCall(ServiceInvocationContext context, IInvocationCall c, String componentName, Class<?> componentClass) {
     	if ((c instanceof InvocationCall) && ((InvocationCall)c).getListeners() != null)
@@ -290,29 +287,34 @@ public class EjbServiceContext extends TideServiceContext  {
         public EjbServiceMetadata ejbMetadata;
     }
     
-    /* (non-Javadoc)
-	 * @see org.granite.tide.ejb.EJBServiceContextIntf#postCall(org.granite.messaging.service.ServiceInvocationContext, java.lang.Object, java.lang.String)
-	 */
     @Override
     public IInvocationResult postCall(ServiceInvocationContext context, Object result, String componentName, Class<?> componentClass) {
     	try {    		
     		AbstractContext threadContext = AbstractContext.instance();
     		
     		List<ContextUpdate> results = new ArrayList<ContextUpdate>(threadContext.size());
-        	DataContext dataContext = DataContext.get();
-    		Object[][] updates = dataContext != null ? dataContext.getUpdates() : null;
     		
     		for (Map.Entry<String, Object> entry : threadContext.entrySet())
     			results.add(new ContextUpdate(entry.getKey(), null, entry.getValue(), 3, false));
     		
 	        InvocationResult ires = new InvocationResult(result, results);
 	        if (componentName != null || componentClass != null) {
-				Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass);
+				Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass, null);
 		    	if (isBeanAnnotationPresent(componentClasses, context.getMethod().getName(), context.getMethod().getParameterTypes(), BypassTideMerge.class))
 					ires.setMerge(false);
 	        }
+	        boolean enableUpdates = true;
+	        if (componentName != null || componentClass != null) {
+				Set<Class<?>> componentClasses = findComponentClasses(componentName, componentClass, null);
+		    	if (isBeanAnnotationPresent(componentClasses, context.getMethod().getName(), context.getMethod().getParameterTypes(), DisableRemoteUpdates.class))
+		    		enableUpdates = false;
+	        }
+	        if (enableUpdates) {
+	        	DataContext dataContext = DataContext.get();
+	    		Object[][] updates = dataContext != null ? dataContext.getUpdates() : null;
+		        ires.setUpdates(updates);
+	        }
 	        
-	        ires.setUpdates(updates);
 	        ires.setEvents(new ArrayList<ContextEvent>(threadContext.getRemoteEvents()));
 	        
 	        if (componentName != null) {
@@ -329,9 +331,6 @@ public class EjbServiceContext extends TideServiceContext  {
     	}
     }
 
-    /* (non-Javadoc)
-	 * @see org.granite.tide.ejb.EJBServiceContextIntf#postCallFault(org.granite.messaging.service.ServiceInvocationContext, java.lang.Throwable, java.lang.String)
-	 */
     @Override
     public void postCallFault(ServiceInvocationContext context, Throwable t, String componentName, Class<?> componentClass) {
     	try {

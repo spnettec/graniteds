@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -50,6 +50,8 @@ public @interface ServerFilter {
 	
 	String type() default "";
 	
+	boolean forceCreateSession() default false;
+	
 	Class<? extends ConfigProvider> configProviderClass() default ConfigProvider.class;
 	
 	Class<? extends ServiceFactory> factoryClass() default ServiceFactory.class;
@@ -85,4 +87,6 @@ public @interface ServerFilter {
 	boolean useBigInteger() default false;
 	
 	boolean useLong() default false;
+	
+	boolean enableExceptionLogging() default true;
 }

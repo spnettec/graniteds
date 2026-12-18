@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -38,6 +38,7 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -46,11 +47,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
 
 import org.granite.client.persistence.collection.PersistentCollection;
 import org.granite.client.tide.Context;
 import org.granite.client.tide.collection.CollectionLoader;
-import org.granite.client.tide.data.*;
+import org.granite.client.tide.data.Conflict;
+import org.granite.client.tide.data.DataConflictListener;
+import org.granite.client.tide.data.DataMerger;
+import org.granite.client.tide.data.EntityManager;
+import org.granite.client.tide.data.PersistenceManager;
+import org.granite.client.tide.data.RemoteInitializer;
+import org.granite.client.tide.data.RemoteValidator;
+import org.granite.client.tide.data.Value;
 import org.granite.client.tide.data.impl.UIDWeakSet.Matcher;
 import org.granite.client.tide.data.impl.UIDWeakSet.Operation;
 import org.granite.client.tide.data.spi.DataManager;
@@ -267,8 +277,48 @@ public class EntityManagerImpl implements EntityManager {
         if (removeFromCache)
             entitiesByUid.remove(dataManager.getCacheKey(entity));
     }
-    
-    
+
+
+    public void attach(Object object) {
+        internalAttach(object, new IdentityHashMap<Object, Object>());
+    }
+
+    private void internalAttach(Object object, IdentityHashMap<Object, Object> cache) {
+        if (object == null || isSimple(object))
+            return;
+
+        if (cache.containsKey(object))
+            return;
+        cache.put(object, object);
+
+        if (isEntity(object))
+            attachEntity(object);
+
+        for (Map.Entry<String, Object> me : dataManager.getPropertyValues(object, false, true).entrySet()) {
+            Object val = me.getValue();
+            if (val != null && !dataManager.isInitialized(val))
+                continue;
+            
+            if (val instanceof Collection<?>) {
+                for (Object o : ((Collection<?>)val))
+                    internalAttach(o, cache);
+            }
+            else if (val instanceof Map<?, ?>) {
+                for (Map.Entry<?, ?> e : ((Map<?, ?>)val).entrySet()) {
+                    internalAttach(e.getKey(), cache);
+                    internalAttach(e.getValue(), cache);
+                }
+            }
+            else if (!isSimple(val))
+                internalAttach(val, cache);
+        }
+    }
+
+    public static boolean isSimple(Object object) {
+        return ObjectUtil.isSimple(object) || object instanceof Enum || object instanceof byte[] || object instanceof Value;
+    }
+
+
     /**
      *  {@inheritDoc}
      */
@@ -333,7 +383,7 @@ public class EntityManagerImpl implements EntityManager {
         else if (object instanceof String) {
         	entity = entitiesByUid.get((String)object);
         }
-
+        
         if (entity != null)
             return entity;
         if (nullIfAbsent)
@@ -488,7 +538,7 @@ public class EntityManagerImpl implements EntityManager {
             dataManager.stopTracking(obj, parent);
         }
         
-        if (obj instanceof PersistentCollection && !((PersistentCollection)obj).wasInitialized())
+        if (obj instanceof PersistentCollection && !((PersistentCollection<?>)obj).wasInitialized())
         	return removed;
         
         if (obj instanceof Iterable<?>) {
@@ -508,10 +558,14 @@ public class EntityManagerImpl implements EntityManager {
         
         return removed;
     }
-    
-    
-    public MergeContext initMerge() {
-        return new MergeContext(this, dirtyCheckContext, null);
+
+
+    public MergeContext initMerge(ServerSession serverSession) {
+        if (serverSession != null) {
+            DataMerger[] customMergers = serverSession.getContext().allByType(DataMerger.class);
+            setCustomMergers(customMergers);
+        }
+        return new MergeContext(this, dirtyCheckContext, serverSession);
     }
 
     /**
@@ -548,23 +602,15 @@ public class EntityManagerImpl implements EntityManager {
                 fromCache = true;
             }
             else {
-                // Give a chance to intercept received value so we can apply changes on private values
-				Object currentMerge = mergeContext.getCurrentMerge();
-				if (currentMerge instanceof EntityProxy) {
-					if (!((EntityProxy)currentMerge).hasProperty(propertyName))
-						return previous;
-					next = obj = ((EntityProxy)currentMerge).getProperty(propertyName);
-				}
-
                 // Clear change tracking
 				dataManager.stopTracking(previous, parent);
 				
                 if (obj == null) {
                     next = null;
                 }
-                else if (((obj instanceof PersistentCollection && !((PersistentCollection)obj).wasInitialized()) 
+                else if (((obj instanceof PersistentCollection && !((PersistentCollection<?>)obj).wasInitialized()) 
                     || (obj instanceof PersistentCollection && !(previous instanceof PersistentCollection))) && isEntity(parent) && propertyName != null) {
-                    next = mergePersistentCollection(mergeContext, (PersistentCollection)obj, previous, parent, propertyName);
+                    next = mergePersistentCollection(mergeContext, (PersistentCollection<?>)obj, previous, parent, propertyName);
                     addRef = true;
                 }
                 else if (obj instanceof List<?>) {
@@ -624,7 +670,7 @@ public class EntityManagerImpl implements EntityManager {
                         if (entityManager == mergeContext.getSourceEntityManager())
                             return;
                         if (entityManager.getCachedObject(entity, true) != null)
-                            entityManager.mergeFromEntityManager(entityManager, entity, mergeContext.getExternalDataSessionId(), mergeContext.isUninitializing());
+                            entityManager.mergeFromEntityManager(entityManager, mergeContext.getServerSession(), entity, mergeContext.getExternalDataSessionId(), mergeContext.isUninitializing());
                     }
                 });
             }
@@ -677,10 +723,7 @@ public class EntityManagerImpl implements EntityManager {
             }
         }
         else if (dataManager.isEntity(obj)) {
-        	if (obj instanceof EntityProxy)
-                p = entitiesByUid.get(((EntityProxy)obj).getClassName() + ":" + dataManager.getUid(((EntityProxy)obj).getWrappedObject()));
-        	else
-        		p = entitiesByUid.get(dataManager.getCacheKey(obj));
+            p = entitiesByUid.get(dataManager.getCacheKey(obj));
             if (p != null) {
                 // Trying to merge an entity that is already cached with itself: stop now, this is not necessary to go deeper in the object graph
                 // it should be already instrumented and tracked
@@ -767,25 +810,20 @@ public class EntityManagerImpl implements EntityManager {
                         mergeContext.markVersionChanged(dest);
                         
 						boolean entityChanged = dirtyCheckContext.isEntityChanged(dest);
-                		if (mergeContext.getExternalDataSessionId() != null && entityChanged) {
+                		if (mergeContext.getExternalDataSessionId() != null && entityChanged && dirtyCheckContext.checkAndMarkNotDirty(mergeContext, dest, obj, null)) {
                             // Conflict between externally received data and local modifications
-                            log.error("conflict with external data detected on %s (current: %d, received: %d)",
+                            log.warn("conflict with external data detected on %s (current: %d, received: %d)",
                                 dest.toString(), oldVersion, newVersion);
                             
-                            // Check incoming values and local values
-                            if (dirtyCheckContext.checkAndMarkNotDirty(mergeContext, dest, obj, null)) {
-                                // Incoming data is different from local data
-                                Map<String, Object> save = dirtyCheckContext.getSavedProperties(dest);
-                                List<String> properties = new ArrayList<String>(save.keySet());
-                                properties.remove(dataManager.getVersionPropertyName(dest));
-                                Collections.sort(properties);
-                                
-                                mergeContext.addConflict(dest, obj, properties);
-                                
-                                ignore = true;
-                            }
-                            else
-                                mergeContext.setMergeUpdate(true);
+                            // Incoming data is different from local data
+                            Map<String, Object> save = dirtyCheckContext.getSavedProperties(dest);
+                            List<String> properties = new ArrayList<String>(save.keySet());
+                            properties.remove(dataManager.getVersionPropertyName(dest));
+                            Collections.sort(properties);
+                            
+                            mergeContext.addConflict(dest, obj, properties);
+                            
+                            ignore = true;
                         }
                         else
                             mergeContext.setMergeUpdate(true);
@@ -804,14 +842,8 @@ public class EntityManagerImpl implements EntityManager {
             else
                 mergeContext.markVersionChanged(dest);
             
-            if (!ignore) {
-				if (obj instanceof EntityProxy) {
-					mergeContext.setCurrentMerge(obj);
-					defaultMerge(mergeContext, ((EntityProxy)obj).getWrappedObject(), dest, parent, propertyName);
-				}
-				else
-					defaultMerge(mergeContext, obj, dest, parent, propertyName);
-            }
+            if (!ignore)
+                defaultMerge(mergeContext, obj, dest, parent, propertyName);
         }
         else
             defaultMerge(mergeContext, obj, dest, parent, propertyName);
@@ -864,20 +896,23 @@ public class EntityManagerImpl implements EntityManager {
         
         if (mergeContext.isUninitializing() && isEntity(parent) && propertyName != null) {
         	if (dataManager.hasVersionProperty(parent) && dataManager.getVersion(parent) != null
-        		&& dataManager.isLazyProperty(parent, propertyName) && previous instanceof PersistentCollection && ((PersistentCollection)previous).wasInitialized()) {
-                log.debug("uninitialize lazy collection %s", ObjectUtil.toString(previous));
+        		&& dataManager.isLazyProperty(parent, propertyName)) {
                 mergeContext.pushMerge(coll, previous);
                 
-                ((PersistentCollection)previous).uninitialize();
+                if (previous instanceof PersistentCollection && ((PersistentCollection<List<?>>)previous).wasInitialized()) {
+	                log.debug("uninitialize lazy collection %s", ObjectUtil.toString(previous));
+	                ((PersistentCollection<List<?>>)previous).uninitialize();
+                }
+                
                 return (List<?>)previous;
             }
         }
         
-        if (previous != null && previous instanceof PersistentCollection && !((PersistentCollection)previous).wasInitialized()) {
+        if (previous != null && previous instanceof PersistentCollection && !((PersistentCollection<List<?>>)previous).wasInitialized()) {
             log.debug("initialize lazy collection %s", ObjectUtil.toString(previous));
             mergeContext.pushMerge(coll, previous);
             
-            ((PersistentCollection)previous).initializing();
+            ((PersistentCollection<List<?>>)previous).initializing();
             
             List<Object> added = new ArrayList<Object>(coll.size());
             for (int i = 0; i < coll.size(); i++) {
@@ -887,8 +922,7 @@ public class EntityManagerImpl implements EntityManager {
                 added.add(obj);
             }
             
-            ((PersistentCollection)previous).initialize();
-            ((Collection<Object>)previous).addAll(added);
+            ((PersistentCollection<List<?>>)previous).initialize(added, null);
             
             // Keep notified of collection updates to notify the server at next remote call
             dataManager.startTracking(previous, parent);
@@ -998,13 +1032,13 @@ public class EntityManagerImpl implements EntityManager {
         
         // Wrap/instrument persistent collections
         if (isEntity(parent) && propertyName != null && nextList instanceof PersistentCollection 
-        		&& !(((PersistentCollection)nextList).getLoader() instanceof CollectionLoader)) {
+        		&& !(((PersistentCollection<?>)nextList).getLoader() instanceof CollectionLoader)) {
             log.debug("instrument persistent collection from %s", ObjectUtil.toString(nextList));
             
-            ((PersistentCollection)nextList).setLoader(new CollectionLoader(mergeContext.getServerSession(), parent, propertyName));
+            ((PersistentCollection<List<?>>)nextList).setLoader(new CollectionLoader<List<?>>(mergeContext.getServerSession(), parent, propertyName));
         }
         else
-            log.debug("mergeCollection result: %s", ObjectUtil.toString(nextList));
+            log.debug("mergeList result: %s", ObjectUtil.toString(nextList));
         
         mergeContext.pushMerge(coll, nextList, false);
         
@@ -1031,22 +1065,25 @@ public class EntityManagerImpl implements EntityManager {
         
         if (mergeContext.isUninitializing() && isEntity(parent) && propertyName != null) {
             if (dataManager.hasVersionProperty(parent) && dataManager.getVersion(parent) != null
-                && dataManager.isLazyProperty(parent, propertyName) && previous instanceof PersistentCollection && ((PersistentCollection)previous).wasInitialized()) {
-                log.debug("uninitialize lazy collection %s", ObjectUtil.toString(previous));
+                && dataManager.isLazyProperty(parent, propertyName)) {
                 mergeContext.pushMerge(coll, previous);
                 
-                ((PersistentCollection)previous).uninitialize();
+            	if (previous instanceof PersistentCollection && ((PersistentCollection<Set<?>>)previous).wasInitialized()) {
+	                log.debug("uninitialize lazy collection %s", ObjectUtil.toString(previous));
+	                ((PersistentCollection<Set<?>>)previous).uninitialize();
+            	}
+            	
                 return (Set<?>)previous;
             }
         }
         
-        if (previous != null && previous instanceof PersistentCollection && !((PersistentCollection)previous).wasInitialized()) {
+        if (previous != null && previous instanceof PersistentCollection && !((PersistentCollection<Set<?>>)previous).wasInitialized()) {
             log.debug("initialize lazy collection %s", ObjectUtil.toString(previous));
             mergeContext.pushMerge(coll, previous);
             
-            ((PersistentCollection)previous).initializing();
+            ((PersistentCollection<Set<?>>)previous).initializing();
             
-            Set<Object> added = new HashSet<Object>(coll.size());
+            final Set<Object> added = new HashSet<Object>(coll.size());
             for (Iterator<Object> icoll = coll.iterator(); icoll.hasNext(); ) {
                 Object obj = icoll.next();
 
@@ -1054,8 +1091,7 @@ public class EntityManagerImpl implements EntityManager {
                 added.add(obj);
             }
             
-            ((PersistentCollection)previous).initialize();
-            ((Collection<Object>)previous).addAll(added);
+            ((PersistentCollection<Set<?>>)previous).initialize(added, null);
             
             // Keep notified of collection updates to notify the server at next remote call
             dataManager.startTracking(previous, parent);
@@ -1071,7 +1107,15 @@ public class EntityManagerImpl implements EntityManager {
             set = (Set<Object>)previous;
         else if (mergeContext.getSourceEntityManager() != null) {
             try {
-                set = coll.getClass().newInstance();
+            	if (coll instanceof SortedSet<?>) {
+            		try {
+            			set = coll.getClass().getConstructor(Comparator.class).newInstance(((SortedSet<?>)coll).comparator());
+            		}
+            		catch (NoSuchMethodException nsme) {
+            		}
+            	}
+            	if (set == null)
+            		set = coll.getClass().newInstance();
             }
             catch (Exception e) {
                 throw new RuntimeException("Could not create class " + coll.getClass());
@@ -1158,13 +1202,13 @@ public class EntityManagerImpl implements EntityManager {
         
         // Wrap/instrument persistent collections
         if (isEntity(parent) && propertyName != null && nextSet instanceof PersistentCollection 
-                && !(((PersistentCollection)nextSet).getLoader() instanceof CollectionLoader)) {
+                && !(((PersistentCollection<Set<?>>)nextSet).getLoader() instanceof CollectionLoader)) {
             log.debug("instrument persistent collection from %s", ObjectUtil.toString(nextSet));
             
-            ((PersistentCollection)nextSet).setLoader(new CollectionLoader(mergeContext.getServerSession(), parent, propertyName));
+            ((PersistentCollection<Set<?>>)nextSet).setLoader(new CollectionLoader<Set<?>>(mergeContext.getServerSession(), parent, propertyName));
         }
         else
-            log.debug("mergeCollection result: %s", ObjectUtil.toString(nextSet));
+            log.debug("mergeSet result: %s", ObjectUtil.toString(nextSet));
         
         mergeContext.pushMerge(coll, nextSet, false);
         
@@ -1191,20 +1235,24 @@ public class EntityManagerImpl implements EntityManager {
         
         if (mergeContext.isUninitializing() && isEntity(parent) && propertyName != null) {
         	if (dataManager.hasVersionProperty(parent) && dataManager.getVersion(parent) != null
-        		&& dataManager.isLazyProperty(parent, propertyName) && previous instanceof PersistentCollection && ((PersistentCollection)previous).wasInitialized()) {
-                log.debug("uninitialize lazy map %s", ObjectUtil.toString(previous));
+        		&& dataManager.isLazyProperty(parent, propertyName)) {
                 
                 mergeContext.pushMerge(map, previous);
-                ((PersistentCollection)previous).uninitialize();
+                
+                if (previous instanceof PersistentCollection && ((PersistentCollection<Map<?, ?>>)previous).wasInitialized()) {
+                    log.debug("uninitialize lazy map %s", ObjectUtil.toString(previous));
+                	((PersistentCollection<Map<?, ?>>)previous).uninitialize();
+                }
+                
                 return (Map<?, ?>)previous;
             }
         }
 
-        if (previous != null && previous instanceof PersistentCollection && !((PersistentCollection)previous).wasInitialized()) {
+        if (previous != null && previous instanceof PersistentCollection && !((PersistentCollection<Map<?, ?>>)previous).wasInitialized()) {
             log.debug("initialize lazy map %s", ObjectUtil.toString(previous));
             mergeContext.pushMerge(map, previous);
             
-            ((PersistentCollection)previous).initializing();
+            ((PersistentCollection<Map<?, ?>>)previous).initializing();
             
             Map<Object, Object> added = new HashMap<Object, Object>();
             for (Entry<?, ?> me : map.entrySet()) {
@@ -1213,8 +1261,7 @@ public class EntityManagerImpl implements EntityManager {
                 added.put(key, value);
             }
             
-            ((PersistentCollection)previous).initialize();
-            ((Map<Object, Object>)previous).putAll(added);
+            ((PersistentCollection<Map<?, ?>>)previous).initialize(added, null);
             
             // Keep notified of collection updates to notify the server at next remote call
             dataManager.startTracking(previous, parent);
@@ -1230,7 +1277,15 @@ public class EntityManagerImpl implements EntityManager {
             m = (Map<Object, Object>)previous;
         else if (mergeContext.getSourceEntityManager() != null) {
             try {
-                m = TypeUtil.newInstance(map.getClass(), Map.class);
+	        	if (map instanceof SortedMap<?, ?>) {
+	        		try {
+	        			m = map.getClass().getConstructor(Comparator.class).newInstance(((SortedMap<?, ?>)map).comparator());
+	        		}
+	        		catch (NoSuchMethodException nsme) {
+	        		}
+	        	}
+	        	if (m == null)
+	                m = TypeUtil.newInstance(map.getClass(), Map.class);
             }
             catch (Exception e) {
                 throw new RuntimeException("Could not create class " + map.getClass());
@@ -1294,10 +1349,10 @@ public class EntityManagerImpl implements EntityManager {
         }
         
         if (isEntity(parent) && propertyName != null && nextMap instanceof PersistentCollection 
-        		&& !(((PersistentCollection)nextMap).getLoader() instanceof CollectionLoader)) {
+        		&& !(((PersistentCollection<Map<?, ?>>)nextMap).getLoader() instanceof CollectionLoader)) {
             log.debug("instrument persistent map from %s", ObjectUtil.toString(nextMap));
             
-            ((PersistentCollection)nextMap).setLoader(new CollectionLoader(mergeContext.getServerSession(), parent, propertyName));
+            ((PersistentCollection<Map<?, ?>>)nextMap).setLoader(new CollectionLoader<Map<?, ?>>(mergeContext.getServerSession(), parent, propertyName));
         }
         else
             log.debug("mergeMap result: %s", ObjectUtil.toString(nextMap));
@@ -1322,30 +1377,31 @@ public class EntityManagerImpl implements EntityManager {
      * 
      *  @return the wrapped persistent collection
      */ 
-    protected Object mergePersistentCollection(MergeContext mergeContext, PersistentCollection coll, Object previous, Object parent, String propertyName) {
+    @SuppressWarnings("unchecked")
+	protected Object mergePersistentCollection(MergeContext mergeContext, PersistentCollection<?> coll, Object previous, Object parent, String propertyName) {
         if (previous instanceof PersistentCollection) {
             mergeContext.pushMerge(coll, previous);
-            if (((PersistentCollection)previous).wasInitialized()) {
+            if (((PersistentCollection<?>)previous).wasInitialized()) {
                 if (mergeContext.isUninitializeAllowed() && mergeContext.hasVersionChanged(parent)) {
                     log.debug("uninitialize lazy collection %s", ObjectUtil.toString(previous));
-                    ((PersistentCollection)previous).uninitialize();
+                    ((PersistentCollection<?>)previous).uninitialize();
                 }
                 else
                     log.debug("keep initialized collection %s", ObjectUtil.toString(previous));
             }
             
-            if (!(((PersistentCollection)previous).getLoader() instanceof CollectionLoader)) {
+            if (!(((PersistentCollection<?>)previous).getLoader() instanceof CollectionLoader)) {
 	            log.debug("instrument persistent collection from %s", ObjectUtil.toString(previous));
-	            ((PersistentCollection)previous).setLoader(new CollectionLoader(mergeContext.getServerSession(), parent, propertyName));
+	            ((PersistentCollection<Object>)previous).setLoader(new CollectionLoader<Object>(mergeContext.getServerSession(), parent, propertyName));
             }
             
             dataManager.startTracking(previous, parent);
             return previous;
         }
         
-		PersistentCollection pcoll = coll;
+		PersistentCollection<?> pcoll = coll;
 		if (previous instanceof PersistentCollection)
-			pcoll = (PersistentCollection)previous;
+			pcoll = (PersistentCollection<?>)previous;
 		if (coll.getLoader() instanceof CollectionLoader)
 			pcoll = duplicatePersistentCollection(mergeContext, coll, parent, propertyName);
 		else if (mergeContext.getSourceEntityManager() != null)
@@ -1355,7 +1411,6 @@ public class EntityManagerImpl implements EntityManager {
         
         if (pcoll.wasInitialized()) {
         	if (pcoll instanceof List<?>) {
-        		@SuppressWarnings("unchecked")
 				List<Object> plist = (List<Object>)pcoll;
 	            for (int i = 0; i < plist.size(); i++) {
 	                Object obj = mergeExternal(mergeContext, plist.get(i), null, parent, propertyName, false);
@@ -1364,7 +1419,6 @@ public class EntityManagerImpl implements EntityManager {
 	            }
         	}
         	else {
-        		@SuppressWarnings("unchecked")
 				Collection<Object> pset = (Collection<Object>)pcoll;
         		List<Object> toAdd = new ArrayList<Object>();
         		for (Iterator<Object> iset = pset.iterator(); iset.hasNext(); ) {
@@ -1384,16 +1438,16 @@ public class EntityManagerImpl implements EntityManager {
         
         if (!(coll.getLoader() instanceof CollectionLoader)) {
             log.debug("instrument persistent collection from %s", ObjectUtil.toString(pcoll));
-            pcoll.setLoader(new CollectionLoader(mergeContext.getServerSession(), parent, propertyName));
+            ((PersistentCollection<Object>)pcoll).setLoader(new CollectionLoader<Object>(mergeContext.getServerSession(), parent, propertyName));
         }
         return pcoll;
     }
     
-    private PersistentCollection duplicatePersistentCollection(MergeContext mergeContext, Object coll, Object parent, String propertyName) {
+    private PersistentCollection<?> duplicatePersistentCollection(MergeContext mergeContext, Object coll, Object parent, String propertyName) {
     	if (!(coll instanceof PersistentCollection))
 			throw new RuntimeException("Not a persistent collection/map " + ObjectUtil.toString(coll));
 		
-    	PersistentCollection ccoll = ((PersistentCollection)coll).clone(mergeContext.isUninitializing());
+    	PersistentCollection<?> ccoll = ((PersistentCollection<?>)coll).clone(mergeContext.isUninitializing());
 		
 		if (mergeContext.isUninitializing() && parent != null && propertyName != null) {
 			if (dataManager.hasVersionProperty(parent) && dataManager.getVersion(parent) != null && dataManager.isLazyProperty(parent, propertyName))
@@ -1407,15 +1461,16 @@ public class EntityManagerImpl implements EntityManager {
      *  Merge an object coming from another entity manager (in general in the global context) in the local context
      *
      *  @param sourceEntityManager source context of incoming data
+     *  @param serverSession current server session
      *  @param obj external object
      *  @param externalDataSessionId is merge from external data
      *  @param uninitializing true to force folding of loaded lazy associations
      *
      *  @return merged object
      */
-    public Object mergeFromEntityManager(EntityManager sourceEntityManager, Object obj, String externalDataSessionId, boolean uninitializing) {
+    public Object mergeFromEntityManager(EntityManager sourceEntityManager, ServerSession serverSession, Object obj, String externalDataSessionId, boolean uninitializing) {
         try {
-            MergeContext mergeContext = new MergeContext(this, dirtyCheckContext, null);
+            MergeContext mergeContext = new MergeContext(this, dirtyCheckContext, serverSession);
             mergeContext.setSourceEntityManager(sourceEntityManager);
             mergeContext.setUninitializing(uninitializing);
             mergeContext.setExternalDataSessionId(externalDataSessionId);        
@@ -1466,8 +1521,7 @@ public class EntityManagerImpl implements EntityManager {
      */
     public Object mergeExternalData(ServerSession serverSession, Object obj, Object prev, String externalDataSessionId, List<Object> removals, List<Object> persists) {
         try {
-            MergeContext mergeContext = new MergeContext(this, dirtyCheckContext, null);
-            mergeContext.setServerSession(serverSession);
+            MergeContext mergeContext = new MergeContext(this, dirtyCheckContext, serverSession);
             mergeContext.setExternalDataSessionId(externalDataSessionId);
             
             return internalMergeExternalData(mergeContext, obj, prev, removals, persists);
@@ -1509,7 +1563,7 @@ public class EntityManagerImpl implements EntityManager {
      * 
      *  @param entityManager conversation entity manager
      */
-    public void mergeInEntityManager(final EntityManager entityManager) {
+    public void mergeInEntityManager(final EntityManager entityManager, final ServerSession serverSession) {
         final Set<Object> cache = new HashSet<Object>();
         final EntityManager sourceEntityManager = this;
         entitiesByUid.apply(new UIDWeakSet.Operation() {
@@ -1517,7 +1571,7 @@ public class EntityManagerImpl implements EntityManager {
                 // Reset local dirty state, only server state can safely be merged in global context
                 if (isEntity(obj))
                     resetEntity(obj, cache);
-                entityManager.mergeFromEntityManager(sourceEntityManager, obj, null, false);
+                entityManager.mergeFromEntityManager(sourceEntityManager, serverSession, obj, null, false);
             }
         });
     }
@@ -1570,7 +1624,7 @@ public class EntityManagerImpl implements EntityManager {
 	                if (owners != null) {
 	                    for (Object[] owner : owners) {
 	                        Object val = dataManager.getPropertyValue(owner[0], (String)owner[1]);
-	                        if (val instanceof PersistentCollection && !((PersistentCollection)val).wasInitialized())
+	                        if (val instanceof PersistentCollection && !((PersistentCollection<?>)val).wasInitialized())
 	                            continue;
 	                        if (val instanceof List<?>) {
 	                            List<?> list = (List<?>)val;
@@ -1666,8 +1720,15 @@ public class EntityManagerImpl implements EntityManager {
             mergeContext.setResolvingConflict(false);
         }
     }
-    
-    
+
+
+    /**
+     *  {@inheritDoc}
+     */
+    public Map<Object, Map<String, Object>> getSavedProperties() {
+        return dirtyCheckContext.getSavedProperties();
+    }
+
     /**
      *  {@inheritDoc}
      */
@@ -1791,7 +1852,7 @@ public class EntityManagerImpl implements EntityManager {
             // Copy the local entity to save local changes
             EntityManager entityManager = PersistenceManager.getEntityManager(conflict.getLocalEntity());
             EntityManager tmp = entityManager.newTemporaryEntityManager();
-            modifiedEntity = tmp.mergeFromEntityManager(entityManager, conflict.getLocalEntity(), null, false);
+            modifiedEntity = tmp.mergeFromEntityManager(entityManager, conflict.getServerSession(), conflict.getLocalEntity(), null, false);
             tmp.clear();
         }
         else
@@ -2077,10 +2138,20 @@ public class EntityManagerImpl implements EntityManager {
         }
         
         mergeContext.setExternalDataSessionId(sourceSessionId);
-        internalMergeExternalData(mergeContext, merges, null, removals, persists);
+        if (merges.size() == 1)
+            internalMergeExternalData(mergeContext, merges.get(0), null, removals, persists);
+        else if (merges.size() > 1)
+            internalMergeExternalData(mergeContext, merges, null, removals, persists);
+        else if (!removals.isEmpty() || !persists.isEmpty())
+            internalMergeExternalData(mergeContext, null, null, removals, persists);
         
-        for (Update update : updates)
-            update.setEntity(getCachedObject(update.getEntity(), update.getKind() != UpdateKind.REMOVE));
+        for (Update update : updates) {
+        	if (update.getEntity() instanceof String)
+        		continue;
+        	Object entity = getCachedObject(update.getEntity(), update.getKind() != UpdateKind.REMOVE);
+        	if (entity != null)
+        		update.setEntity(entity);
+        }
     }
     
 	public void raiseUpdateEvents(Context context, List<EntityManager.Update> updates) {
@@ -2089,7 +2160,11 @@ public class EntityManagerImpl implements EntityManager {
 		for (EntityManager.Update update : updates) {
 			Object entity = update.getEntity();
 			
-			if (entity != null) {
+			if (update.getKind() == UpdateKind.REFRESH) {
+				String entityName = getUnqualifiedClassName((String)entity);
+				refreshes.add(entityName);
+			}
+			else if (entity != null) {
 				String entityName = entity instanceof EntityRef ? getUnqualifiedClassName(((EntityRef)entity).getClassName()) : entity.getClass().getSimpleName();
 				String eventType = update.getKind().eventName() + "." + entityName;
 				context.getEventBus().raiseEvent(context, eventType, entity);

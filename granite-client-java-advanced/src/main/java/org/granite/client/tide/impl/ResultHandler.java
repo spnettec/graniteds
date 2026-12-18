@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -44,6 +44,9 @@ import org.granite.client.messaging.events.IncomingMessageEvent;
 import org.granite.client.messaging.events.ResultEvent;
 import org.granite.client.tide.Context;
 import org.granite.client.tide.data.EntityManager;
+import org.granite.client.tide.data.EntityManager.UpdateKind;
+import org.granite.client.tide.data.impl.ChangeEntity;
+import org.granite.client.tide.data.impl.ChangeEntityRef;
 import org.granite.client.tide.data.spi.MergeContext;
 import org.granite.client.tide.server.ComponentListener;
 import org.granite.client.tide.server.ServerSession;
@@ -51,6 +54,8 @@ import org.granite.client.tide.server.TideMergeResponder;
 import org.granite.client.tide.server.TideResponder;
 import org.granite.client.tide.server.TideResultEvent;
 import org.granite.logging.Logger;
+import org.granite.tide.data.Change;
+import org.granite.tide.data.ChangeRef;
 import org.granite.tide.invocation.InvocationResult;
 
 /**
@@ -82,6 +87,17 @@ public class ResultHandler<T> implements Runnable {
         this.tideResponder = null;
         this.componentListener = null;
     }
+
+	public ResultHandler(ServerSession serverSession, Event event) {
+		this.serverSession = serverSession;
+		this.sourceContext = null;
+		this.componentName = null;
+		this.operation = null;
+		this.event = event;
+		this.info = null;
+		this.tideResponder = null;
+		this.componentListener = null;
+	}
 
 	public ResultHandler(ServerSession serverSession, Context sourceContext, String componentName, String operation,
 			Event event, Object info, TideResponder<T> tideResponder, ComponentListener<T> componentListener) {
@@ -136,18 +152,10 @@ public class ResultHandler<T> implements Runnable {
         
         serverSession.onResultEvent(event);
         
-        handleResult(context, invocationResult, result,
-                tideResponder instanceof TideMergeResponder<?> ? ((TideMergeResponder<T>) tideResponder).getMergeResultWith() : null);
+        boolean handled = handleResult(context, invocationResult, result);
+		
         if (invocationResult != null)
             result = invocationResult.getResult();
-        
-		boolean handled = false;
-        if (tideResponder != null) {
-            TideResultEvent<T> resultEvent = new TideResultEvent<T>(context, serverSession, componentListener, (T)result);
-            tideResponder.result(resultEvent);
-            if (resultEvent.isDefaultPrevented())
-                handled = true;
-        }
         
         componentListener.setResult((T)result);
         
@@ -166,8 +174,8 @@ public class ResultHandler<T> implements Runnable {
 
     private static final Logger log = Logger.getLogger(ResultHandler.class);
 
-    public void handleResult(Context context, InvocationResult invocationResult, Object result, Object mergeWith) {
-        log.debug("result {0}", result);
+    public boolean handleResult(Context context, InvocationResult invocationResult, Object result) {
+        log.debug("result %s", result);
 
         List<EntityManager.Update> updates = null;
         EntityManager entityManager = context.getEntityManager();
@@ -176,8 +184,7 @@ public class ResultHandler<T> implements Runnable {
             // Clear flash context variable for Grails/Spring MVC
             context.remove("flash");
 
-            MergeContext mergeContext = entityManager.initMerge();
-            mergeContext.setServerSession(serverSession);
+            MergeContext mergeContext = entityManager.initMerge(serverSession);
 
             boolean mergeExternal = true;
             if (invocationResult != null) {
@@ -185,16 +192,29 @@ public class ResultHandler<T> implements Runnable {
 
                 if (invocationResult.getUpdates() != null && invocationResult.getUpdates().length > 0) {
                     updates = new ArrayList<EntityManager.Update>(invocationResult.getUpdates().length);
-                    for (Object[] u : invocationResult.getUpdates())
-                        updates.add(EntityManager.Update.forUpdate((String) u[0], u[1]));
+                    for (Object[] update : invocationResult.getUpdates()) {
+			        	String updateType = update[0].toString().toUpperCase();
+        				Object entity = update[1];
+        				if (UpdateKind.REFRESH.toString().toLowerCase().equals(updateType) && entity instanceof String)
+        					entity = serverSession.getAliasRegistry().getAliasForType((String)entity);
+        				else if (entity instanceof Change)
+        					entity = new ChangeEntity((Change)entity, serverSession.getAliasRegistry());
+        				else if (entity instanceof ChangeRef)
+        					entity = new ChangeEntityRef(entity, serverSession.getAliasRegistry());
+                    	
+                        updates.add(EntityManager.Update.forUpdate(updateType, entity));
+                    }
+                    
                     entityManager.handleUpdates(mergeContext, null, updates);
                 }
             }
 
             // Merges final result object
             if (result != null) {
-                if (mergeExternal)
+                if (mergeExternal) {
+                    Object mergeWith = tideResponder instanceof TideMergeResponder<?> ? ((TideMergeResponder<T>)tideResponder).getMergeResultWith() : null;
                     result = entityManager.mergeExternal(mergeContext, result, mergeWith, null, null, false);
+                }
                 else
                     log.debug("skipped merge of remote result");
                 if (invocationResult != null)
@@ -226,5 +246,19 @@ public class ResultHandler<T> implements Runnable {
         }
 
         log.debug("result merged into local context");
+        
+		if (invocationResult != null)
+            result = invocationResult.getResult();
+        
+		boolean handled = false;
+        if (tideResponder != null) {
+            @SuppressWarnings("unchecked")
+			TideResultEvent<T> resultEvent = new TideResultEvent<T>(context, serverSession, componentListener, (T)result);
+            tideResponder.result(resultEvent);
+            if (resultEvent.isDefaultPrevented())
+                handled = true;
+        }
+        
+        return handled;
     }
 }

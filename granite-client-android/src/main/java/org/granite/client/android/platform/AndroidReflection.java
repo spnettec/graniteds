@@ -1,40 +1,32 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
- *                               ***
+ *   Granite Data Services is free software; you can redistribute it and/or
+ *   modify it under the terms of the GNU Lesser General Public
+ *   License as published by the Free Software Foundation; either
+ *   version 2.1 of the License, or (at your option) any later version.
  *
- *   Community License: GPL 3.0
+ *   Granite Data Services is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+ *   General Public License for more details.
  *
- *   This file is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published
- *   by the Free Software Foundation, either version 3 of the License,
- *   or (at your option) any later version.
- *
- *   This file is distributed in the hope that it will be useful, but
- *   WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with this program. If not, see <http://www.gnu.org/licenses/>.
- *
- *                               ***
- *
- *   Available Commercial License: GraniteDS SLA 1.0
- *
- *   This is the appropriate option if you are creating proprietary
- *   applications and you are not prepared to distribute and share the
- *   source code of your application under the GPL v3 license.
- *
- *   Please visit http://www.granitedataservices.com/license for more
- *   details.
+ *   You should have received a copy of the GNU Lesser General Public
+ *   License along with this library; if not, write to the Free Software
+ *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
+ *   USA, or see <http://www.gnu.org/licenses/>.
  */
 package org.granite.client.android.platform;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+
 import org.granite.client.android.messaging.reflect.AndroidBypassConstructorAllocator;
+import org.granite.messaging.reflect.FieldProperty;
+import org.granite.messaging.reflect.MethodProperty;
 import org.granite.messaging.reflect.Reflection;
 
 /**
@@ -45,14 +37,14 @@ public class AndroidReflection extends Reflection {
 	public AndroidReflection(ClassLoader classLoader) {
 		super(classLoader, new AndroidBypassConstructorAllocator());
 	}
-	
-//	@Override
-//	protected FieldProperty newFieldProperty(Field field) {
-//		return new AndroidFieldProperty(field);
-//	}
-//
-//	@Override
-//	protected MethodProperty newMethodProperty(Method getter, Method setter, String name) {
-//		return new AndroidMethodProperty(getter, setter, name);
-//	}
+
+	@Override
+	protected FieldProperty newFieldProperty(Field field) {
+		return new AndroidFieldProperty(field);
+	}
+
+	@Override
+	protected MethodProperty newMethodProperty(Method getter, Method setter, String name) {
+		return new AndroidMethodProperty(getter, setter, name);
+	}
 }

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -35,7 +35,7 @@ public abstract class AsyncChannelRunner implements Runnable {
 		this.channel = channel;
 	}
 	
-	public final boolean queue(Gravity gravity) {
+	public final boolean queue(GravityInternal gravity) {
 		if (queued.getAndSet(true))
 			return false;
 		gravity.execute(this);
@@ -44,17 +44,6 @@ public abstract class AsyncChannelRunner implements Runnable {
 	
 	public final void reset() {
 		queued.set(false);
-	}
-	
-	protected abstract void doRun();
-	
-	public final void run() {
-		try {
-			doRun();
-		}
-		finally {
-			queued.set(false);
-		}
 	}
 
 	@Override

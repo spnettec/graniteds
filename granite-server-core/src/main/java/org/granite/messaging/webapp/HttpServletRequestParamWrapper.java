@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -52,9 +52,6 @@ public class HttpServletRequestParamWrapper extends HttpServletRequestWrapper {
         this.requestAttributes = new HashMap();
     }
 
-    /* (non-Javadoc)
-     * @see jakarta.servlet.ServletRequestWrapper#getParameter(java.lang.String)
-     */
     @Override
     public String getParameter(String name) {
         String retValue = null;
@@ -65,25 +62,16 @@ public class HttpServletRequestParamWrapper extends HttpServletRequestWrapper {
         return retValue;
     }
 
-    /* (non-Javadoc)
-     * @see jakarta.servlet.ServletRequestWrapper#getParameterMap()
-     */
     @Override
     public Map getParameterMap() {
         return Collections.unmodifiableMap(requestParams);
     }
 
-    /* (non-Javadoc)
-     * @see jakarta.servlet.ServletRequestWrapper#getParameterNames()
-     */
     @Override
     public Enumeration getParameterNames() {
         return Collections.enumeration(requestParams.keySet());
     }
 
-    /* (non-Javadoc)
-     * @see jakarta.servlet.ServletRequestWrapper#getParameterValues(java.lang.String)
-     */
     @Override
     public String[] getParameterValues(String name) {
         String[] retValues = null;

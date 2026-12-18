@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -34,10 +34,12 @@
  */
 package org.granite.client.tide;
 
+import org.granite.client.tide.impl.InstanceFactory;
+
 /**
  * @author William DRAI
  */
 public interface InstanceStoreFactory {
     
-    public InstanceStore createStore(Context context);
+    public InstanceStore createStore(Context context, InstanceFactory instanceFactory);
 }

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -83,7 +83,7 @@ public class Persistence {
 	
 	public boolean isInitialized(Object o) {
 		if (o instanceof PersistentCollection)
-			return ((PersistentCollection)o).wasInitialized();
+			return ((PersistentCollection<?>)o).wasInitialized();
 		
 		Class<?> cls = o.getClass();
 		if (!isEntity(cls))
@@ -280,6 +280,8 @@ public class Persistence {
 	
 	public Object getPropertyValue(Object entity, String name, boolean raw) {
 		Property property = reflection.findSerializableProperty(entity.getClass(), name);
+        if (property == null)
+            throw new RuntimeException("Property " + name + " not found on object " + entity);
 		try {
 			return raw ? property.getRawObject(entity) : property.getObject(entity);
         }
@@ -290,6 +292,8 @@ public class Persistence {
 	
 	public void setPropertyValue(Object entity, String name, Object value) {
 		Property property = reflection.findSerializableProperty(entity.getClass(), name);
+        if (property == null)
+            throw new RuntimeException("Property " + name + " not found on object " + entity);
 		try {
 			property.setObject(entity, value);
         }

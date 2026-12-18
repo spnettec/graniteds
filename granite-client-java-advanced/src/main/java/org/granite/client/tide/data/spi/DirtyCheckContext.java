@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -59,6 +59,8 @@ public interface DirtyCheckContext {
     public boolean isEntityChanged(Object entity);
 
     public boolean isEntityDeepChanged(Object entity);
+
+    public Map<Object, Map<String, Object>> getSavedProperties();
 
     public Map<String, Object> getSavedProperties(Object localEntity);
     

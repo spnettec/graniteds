@@ -4,7 +4,7 @@
     <parent>
         <groupId>com.github.heyoulin.graniteds</groupId>
         <artifactId>granite-boot4-parent</artifactId>
-        <version>3.0.2.GA-boot4-r1</version>
+        <version>3.1.1-boot4-r1</version>
     </parent>
     <artifactId>granite-server-core</artifactId>
 
@@ -60,6 +60,35 @@
     <build>
         <testSourceDirectory>src/boot4-test/java</testSourceDirectory>
         <plugins>
+            <!-- Mirror the upstream core source sets in build.gradle. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>shared-codecs</id>
+                        <goals><goal>add-source</goal></goals>
+                        <configuration>
+                            <sources>
+                                <source>${project.basedir}/../granite-common/src/main/java</source>
+                                <source>${project.basedir}/../granite-amf/src/main/java</source>
+                                <source>${project.basedir}/../granite-jmf/src/main/java</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>shared-schemas</id>
+                        <goals><goal>add-resource</goal></goals>
+                        <configuration>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/../granite-common/src/main/resources</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

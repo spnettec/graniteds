@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -70,7 +70,7 @@ public abstract class ServiceInvoker<T extends ServiceFactory> {
         this.serviceExceptionHandler = factory.getServiceExceptionHandler();
 
         ServiceInvocationListener invocationListener =
-            GraniteContext.getCurrentInstance().getGraniteConfig().getInvocationListener();
+            ((GraniteConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getInvocationListener();
         if (invocationListener != null) {
             this.invocationListeners = new ArrayList<ServiceInvocationListener>();
             this.invocationListeners.add(invocationListener);

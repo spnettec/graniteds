@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -129,6 +129,10 @@ public class ServletGraniteContext extends GraniteContext {
     	if (request == null)
     		request = new BasicRequest();
     	return request;
+    }
+
+    public void setRequest(HttpServletRequest request) {
+        this.request = request;
     }
     
     public HttpServletResponse getResponse() {

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -31,6 +31,8 @@ import org.granite.messaging.persistence.PersistentCollectionSnapshot;
  */
 public abstract class AbstractPersistentSimpleCollection<E, C extends Collection<E>> extends AbstractPersistentCollection<C> implements Collection<E> {
 
+	private static final long serialVersionUID = 1L;
+	
 	public AbstractPersistentSimpleCollection() {
 	}
 

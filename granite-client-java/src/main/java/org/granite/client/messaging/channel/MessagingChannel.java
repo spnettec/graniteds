@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -23,6 +23,7 @@ package org.granite.client.messaging.channel;
 
 import org.granite.client.messaging.Consumer;
 import org.granite.client.messaging.ResponseListener;
+import org.granite.client.messaging.messages.ResponseMessage;
 
 /**
  * SPI for messaging channels
@@ -41,6 +42,12 @@ public interface MessagingChannel extends Channel, SessionAwareChannel {
      */
 	void setSessionId(String sessionId);
 
+    /**
+     * Set the default time to live for messages sent from this channel
+     * @param defaultTimeToLive default time to live
+     */
+	void setDefaultMaxReconnectAttempts(long maxReconnectAttempts);
+	
     /**
      * Register a consumer for this channel
      * @param consumer consumer
@@ -62,4 +69,28 @@ public interface MessagingChannel extends Channel, SessionAwareChannel {
      * @return future that will be triggered when the channel is disconnected
      */
 	public ResponseMessageFuture disconnect(ResponseListener...listeners);
+	
+	/**
+	 * Register a listener which will be notified of messages occuring on the channel
+	 * @param listener listener
+	 */
+	public void addListener(ChannelResponseListener listener);
+	
+	/**
+	 * Unregister a listener which will be notified of messages occuring on the channel
+	 * @param listener listener
+	 */
+	public void removeListener(ChannelResponseListener listener);
+	
+	/**
+	 * Define the callback to handle authentication for a channel (for use with channels that cannot authenticate themselves, such as websockets)
+	 * @param callback
+	 */
+	public void setReauthenticateCallback(ReauthenticateCallback callback);
+	
+	
+	public static interface ChannelResponseListener {
+		
+		public void onResponse(ResponseMessage responseMessage);
+	}
 }

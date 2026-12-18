@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -28,6 +28,7 @@ import java.io.ObjectOutput;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.granite.config.AMF3Config;
 import org.granite.context.GraniteContext;
 import org.junit.Assert;
 import org.junit.Test;
@@ -46,12 +47,14 @@ public class TestTypedMapProperty extends AbstractTestExternalizer {
 		entity.setMap(map);
 		
 		ByteArrayOutputStream baos = new ByteArrayOutputStream(1000);
-		ObjectOutput out = gc.getGraniteConfig().newAMF3Serializer(baos);
+		ObjectOutput out = ((AMF3Config)gc.getGraniteConfig()).newAMF3Serializer(baos);
 		out.writeObject(entity);
+		out.close();
 		
 		ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
-		ObjectInput in = gc.getGraniteConfig().newAMF3Deserializer(bais);
+		ObjectInput in = ((AMF3Config)gc.getGraniteConfig()).newAMF3Deserializer(bais);
 		Object obj = in.readObject();
+		in.close();
 		Assert.assertTrue("Entity1", obj instanceof Entity1);
 		Assert.assertEquals("Entity map", 2, ((Entity1)obj).getMap().size());
 		Assert.assertTrue("Entity map type", ((Entity1)obj).getMap().get("toto").getClass().getComponentType().equals(String.class));

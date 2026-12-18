@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -45,7 +45,7 @@ import javax.persistence.Entity;
 import javax.persistence.MappedSuperclass;
 
 import org.granite.collections.BasicMap;
-import org.granite.config.GraniteConfig;
+import org.granite.config.ConvertersConfig;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
 import org.granite.messaging.amf.io.convert.Converters;
@@ -78,6 +78,7 @@ import org.hibernate.proxy.LazyInitializer;
 /**
  * @author Franck WOLFF
  */
+@SuppressWarnings("deprecation")
 public class HibernateExternalizer extends DefaultExternalizer {
 
 	private static final Logger log = Logger.getLogger(HibernateExternalizer.class);
@@ -178,7 +179,7 @@ public class HibernateExternalizer extends DefaultExternalizer {
         }
         // Regular @Entity or @MappedSuperclass
         else {
-            GraniteConfig config = GraniteContext.getCurrentInstance().getGraniteConfig();
+        	ConvertersConfig config = GraniteContext.getCurrentInstance().getGraniteConfig();
 
             Converters converters = config.getConverters();
             ClassGetter classGetter = config.getClassGetter();
@@ -198,7 +199,7 @@ public class HibernateExternalizer extends DefaultExternalizer {
 	                	value = converters.convert(value, targetType);
 	                }
 
-                	field.setProperty(o, value, false);
+                	field.setValue(o, value, false);
                 }
             }
         }
@@ -281,7 +282,7 @@ public class HibernateExternalizer extends DefaultExternalizer {
     @Override
     public void writeExternal(Object o, ObjectOutput out) throws IOException, IllegalAccessException {
 
-        ClassGetter classGetter = GraniteContext.getCurrentInstance().getGraniteConfig().getClassGetter();
+        ClassGetter classGetter = ((ConvertersConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getClassGetter();
         Class<?> oClass = classGetter.getClass(o);
 
         String detachedState = null;
@@ -324,7 +325,7 @@ public class HibernateExternalizer extends DefaultExternalizer {
             List<Property> fields = findOrderedFields(oClass, false);
             log.debug("Writing entity %s with fields %s", o.getClass().getName(), fields);
             for (Property field : fields) {
-                Object value = field.getProperty(o);
+                Object value = field.getValue(o);
                 
                 // Persistent collections.
                 if (value instanceof PersistentCollection)

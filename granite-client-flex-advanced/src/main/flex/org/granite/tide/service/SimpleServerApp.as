@@ -1,6 +1,6 @@
 /*
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -32,7 +32,6 @@
  *   Please visit http://www.granitedataservices.com/license for more
  *   details.
  */
-
 package org.granite.tide.service {
 
     import mx.logging.ILogger;
@@ -56,13 +55,14 @@ package org.granite.tide.service {
         
         private static var log:ILogger = Log.getLogger("org.granite.tide.service.SimpleServerApp");
 
+        private static const DEFAULT_CONTEXT_ROOT:String = "{context.root}";
         private static const DEFAULT_SERVER_NAME:String = "{server.name}";
         private static const DEFAULT_SERVER_PORT:String = "{server.port}";
 
-        private var _contextRoot:String = "";
+        private var _contextRoot:String = DEFAULT_CONTEXT_ROOT;
 		private var _secure:Boolean = false;
-        private var _serverName:String = "{server.name}";
-        private var _serverPort:String = "{server.port}";
+        private var _serverName:String = DEFAULT_SERVER_NAME;
+        private var _serverPort:String = DEFAULT_SERVER_PORT;
 
 
 		/**
@@ -71,7 +71,7 @@ package org.granite.tide.service {
 		 * 	@param name component name
 		 *  @param context current context
 		 */
-        public function SimpleServerApp(contextRoot:String = "", secure:Boolean = false, serverName:String = DEFAULT_SERVER_NAME, serverPort:String = DEFAULT_SERVER_PORT) {
+        public function SimpleServerApp(contextRoot:String = DEFAULT_CONTEXT_ROOT, secure:Boolean = false, serverName:String = DEFAULT_SERVER_NAME, serverPort:String = DEFAULT_SERVER_PORT) {
             _secure = secure;
             _serverName = serverName;
             _serverPort = serverPort;
@@ -109,35 +109,42 @@ package org.granite.tide.service {
         public function set contextRoot(value:String):void {
             _contextRoot = value;
         }
-
+        
         public function initialize():void {
             var application:Object = Tide.currentApplication();
 
-            if (application.url && application.url.indexOf("https") == 0)
-                _secure = true;
-
-            if (application.url.indexOf("http") == 0) {
-                var idx0:int = application.url.indexOf("://");
-                if (idx0 > 0) {
-                    var idx:int = application.url.indexOf("/", idx0+3);
-                    if (idx > 0) {
-                        var idx1:int = application.url.indexOf(":", idx0+3);
-                        if (idx1 > 0) {
-                            if (!_serverName || _serverName == DEFAULT_SERVER_NAME)
-                                _serverName = application.url.substring(idx0+3, idx1);
-                            if (!_serverPort || _serverPort == DEFAULT_SERVER_PORT)
-                                _serverPort = application.url.substring(idx1+1, idx);
-                        }
-                        else {
-                            if (!_serverName || _serverName == DEFAULT_SERVER_NAME)
-                                _serverName = application.url.substring(idx0+3, idx);
-                            if (!_serverPort || _serverPort == DEFAULT_SERVER_PORT)
-                                _serverPort = _secure ? "443" : "80";
-                        }
-                        var idx2:int = application.url.indexOf("/", idx+1);
-                        if (!_contextRoot && idx2 > 0 && idx2 > idx)
-                            _contextRoot = application.url.substring(idx, idx2);
+            if (application.url && application.url.indexOf("http") == 0)
+            	parseUrl(application.url);
+        }
+        
+        public function parseUrl(url:String):void {
+			if (url.indexOf("https") == 0)
+				_secure = true;
+			
+            var idx0:int = url.indexOf("://");
+            if (idx0 > 0) {
+                var idx:int = url.indexOf("/", idx0+3);
+                if (idx > 0) {
+                    var idx1:int = url.indexOf(":", idx0+3);
+                    if (idx1 > 0) {
+                        if (serverName == null || serverName == DEFAULT_SERVER_NAME)
+                            serverName = url.substring(idx0+3, idx1);
+                        if (serverPort == null || serverPort == DEFAULT_SERVER_PORT)
+                            serverPort = url.substring(idx1+1, idx);
                     }
+                    else {
+                        if (serverName == null || serverName == DEFAULT_SERVER_NAME)
+                            serverName = url.substring(idx0+3, idx);
+                        if (serverPort == null || serverPort == DEFAULT_SERVER_PORT)
+                            serverPort = secure ? "443" : "80";
+                    }
+                    var idx2:int = url.indexOf("/", idx+1);
+                    if ((contextRoot == null || contextRoot == DEFAULT_CONTEXT_ROOT)) {
+						if (idx2 > idx)
+							contextRoot = url.substring(idx, idx2);
+						else if (idx2 < 0)
+							contextRoot = "";
+					}
                 }
             }
         }

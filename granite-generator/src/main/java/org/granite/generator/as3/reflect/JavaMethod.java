@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -19,14 +19,15 @@
  *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
  *   USA, or see <http://www.gnu.org/licenses/>.
  */
-
 package org.granite.generator.as3.reflect;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 import org.granite.generator.as3.ClientType;
 import org.granite.generator.as3.PropertyType;
@@ -56,6 +57,7 @@ public class JavaMethod extends JavaMember<Method> {
     private final ClientType[] clientParameterTypes;
     private final String[] clientParameterNames;
     private final String[] clientParameterOptions;
+    private final Set<ClientType> clientAnnotationTypes = new HashSet<ClientType>();
     
     public JavaMethod(Method method, MethodType type) {
     	this(method, type, null, null);
@@ -114,8 +116,10 @@ public class JavaMethod extends JavaMember<Method> {
 
         this.type = type;
         
-        if (method.isAnnotationPresent(Lazy.class))
+        if (method.isAnnotationPresent(Lazy.class)) {
         	this.options = "Lazy";
+        	this.clientAnnotationTypes.add(provider.getClientType(Lazy.class, null, null, null));
+        }
         else
         	this.options = null;
         
@@ -157,6 +161,7 @@ public class JavaMethod extends JavaMember<Method> {
 				for (Annotation annotation : annotations) {
 					if (annotation.annotationType().equals(Lazy.class)) {
 						clientParameterOptions[i] = "Lazy";
+			        	this.clientAnnotationTypes.add(provider.getClientType(Lazy.class, null, null, null));
 						break;
 					}
 				}				
@@ -238,5 +243,9 @@ public class JavaMethod extends JavaMember<Method> {
 
 	public String[] getClientParameterOptions() {
 		return clientParameterOptions;
+	}
+	
+	public Set<ClientType> getClientAnnotationTypes() {
+		return clientAnnotationTypes;
 	}
 }

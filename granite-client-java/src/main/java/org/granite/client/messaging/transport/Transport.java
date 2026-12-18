@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -71,6 +71,18 @@ public interface Transport {
      * @return true if the transport should reconnect
      */
     boolean isReconnectAfterReceive();
+    
+    /**
+     * Indicates to the calling Channel that the transport should be closed after an authentication failure 
+     * @return true if the transport should close
+     */
+    boolean isDisconnectAfterAuthenticationFailure();
+    
+    /**
+     * Indicates that authentication after reconnect should be delegated to a remoting channel 
+     * @return true if authentication delegated
+     */
+    boolean isAuthenticationAfterReconnectWithRemoting();
 
     /**
      * Attach a status handler that will be notified of network activity and errors

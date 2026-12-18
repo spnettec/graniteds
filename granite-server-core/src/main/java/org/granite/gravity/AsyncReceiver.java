@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -31,7 +31,17 @@ public class AsyncReceiver extends AsyncChannelRunner {
 	}
 
 	@Override
-	public void doRun() {
-		channel.runReceive();
+	public final void run() {
+		try {
+			channel.runReceive();
+		}
+		finally {
+			reset();
+			
+			// Make sure pending received messages that were enqueued during
+			// runReceive() are going to be delivered ASAP (see issue GDS-1261).
+			if (channel.hasReceivedMessage())
+				queue(channel.getGravity());
+		}
 	}
 }

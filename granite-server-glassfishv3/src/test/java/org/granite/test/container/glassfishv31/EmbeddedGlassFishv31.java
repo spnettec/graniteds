@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,18 +21,22 @@
  */
 package org.granite.test.container.glassfishv31;
 
-import org.glassfish.embeddable.*;
-import org.granite.test.container.Utils;
-import org.granite.test.container.EmbeddedContainer;
-import org.granite.logging.Logger;
-import org.jboss.shrinkwrap.api.exporter.ZipExporter;
-import org.jboss.shrinkwrap.api.spec.WebArchive;
-
 import java.io.File;
+import java.io.FileWriter;
 import java.lang.reflect.Field;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.logging.Level;
+
+import org.glassfish.embeddable.BootstrapProperties;
+import org.glassfish.embeddable.CommandResult;
+import org.glassfish.embeddable.GlassFish;
+import org.glassfish.embeddable.GlassFishProperties;
+import org.glassfish.embeddable.GlassFishRuntime;
+import org.granite.logging.Logger;
+import org.granite.test.container.EmbeddedContainer;
+import org.granite.test.container.Utils;
+import org.jboss.shrinkwrap.api.exporter.ZipExporter;
+import org.jboss.shrinkwrap.api.spec.WebArchive;
 
 /**
  * Created by william on 30/09/13.
@@ -48,17 +52,18 @@ public class EmbeddedGlassFishv31 implements Runnable, EmbeddedContainer {
     private File warFile;
     private Thread serverThread;
 
-    public EmbeddedGlassFishv31(WebArchive war) throws Exception {
-        this(war, false);
-    }
-
     public EmbeddedGlassFishv31(WebArchive war, boolean persistSessions) throws Exception {
         BootstrapProperties bootstrapProps = new BootstrapProperties();
         glassfishRuntime = GlassFishRuntime.bootstrap(bootstrapProps);
 
+        war.addAsLibraries(new File("granite-server-core/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
+        war.addAsLibraries(new File("granite-server-servlet3/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
         war.addAsLibraries(new File("granite-server-glassfishv3/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
         war.addAsLibraries(new File("granite-server-eclipselink/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
-        war.setWebXML(new File("granite-server-glassfishv3/src/test/resources/web-websocket.xml"));
+        war.addAsLibraries(new File("granite-server-beanvalidation/build/libs/").listFiles(new Utils.ArtifactFilenameFilter()));
+        File gfweb = new File("granite-server-glassfishv3/src/test/resources/glassfish-web.xml");
+        war.addAsWebInfResource(gfweb, "glassfish-web.xml");
+        initWar(war);
 
         appName = war.getName().substring(0, war.getName().lastIndexOf("."));
         File root = File.createTempFile("emb-gfv3", war.getName());
@@ -70,13 +75,15 @@ public class EmbeddedGlassFishv31 implements Runnable, EmbeddedContainer {
         war.as(ZipExporter.class).exportTo(warFile, true);
     }
 
+    protected void initWar(WebArchive war) {
+        war.setWebXML(new File("granite-server-glassfishv3/src/test/resources/web-websocket.xml"));
+    }
+
     private CountDownLatch waitForStart;
 
     public void run() {
         try {
             GlassFishProperties serverProps = new GlassFishProperties();
-            String configFileURI = new File("granite-server-glassfishv3/src/test/resources/domain.xml").toURI().toString();
-            serverProps.setConfigFileURI(configFileURI);
             // Reuse the previous tmp install dir if after a restart
             if (glassfishRoot != null)
                 serverProps.setInstanceRoot(glassfishRoot);
@@ -91,16 +98,33 @@ public class EmbeddedGlassFishv31 implements Runnable, EmbeddedContainer {
                 glassfishRoot = gfProps.getInstanceRoot();
             }
 
+            System.setProperty("java.security.auth.login.config", new File(glassfishRoot, "config/login.conf").getAbsolutePath());
+
             glassfish.start();
+
+            File keyfile = new File(glassfishRoot, "config/keyfile");
+            FileWriter fw = new FileWriter(keyfile, true);
+            fw.append("user;{SSHA256}H8JVaF8jYUhFVKVRt+8z45K4swj8P+64uFmrLPMeS2W6Bm1qzpYLfg==;user");
+            fw.close();
+
+            CommandResult setHttpPortResult = glassfish.getCommandRunner().run("set", "configs.config.server-config.network-config.network-listeners.network-listener.http-listener.port=8787");
+            log.debug("Set http port result: %s", setHttpPortResult.getExitStatus());
+            CommandResult enableHttpResult = glassfish.getCommandRunner().run("set", "configs.config.server-config.network-config.network-listeners.network-listener.http-listener.enabled=true");
+            log.debug("Enabled http result: %s", enableHttpResult.getExitStatus());
+            CommandResult setHttpsPortResult = glassfish.getCommandRunner().run("set", "configs.config.server-config.network-config.network-listeners.network-listener.https-listener.port=8989");
+            log.debug("Set https port result: %s", setHttpsPortResult.getExitStatus());
+            CommandResult disableHttpsResult = glassfish.getCommandRunner().run("set", "configs.config.server-config.network-config.network-listeners.network-listener.https-listener.enabled=false");
+            log.debug("Disable https result: %s", disableHttpsResult.getExitStatus());
 
             CommandResult enablewsResult = glassfish.getCommandRunner().run("set", "configs.config.server-config.network-config.protocols.protocol.http-listener.http.websockets-support-enabled=true");
             log.debug("Enable websocket result: %s", enablewsResult.getExitStatus());
 
-            // Force storage sessions in gf/tmp because the default location generated/jsp/sessions.ser is cleaned up before a deployment (?)
+            // Force storage of sessions in gf/tmp because the default location generated/jsp/sessions.ser is cleaned up before a deployment (?)
             File tmp = new File(glassfishRoot, "tmp");
             tmp.mkdir();
-            CommandResult enablespResult = glassfish.getCommandRunner().run("set", "configs.config.server-config.web-container.session-config.session-manager.manager-properties.session-file-name=" + tmp.getAbsolutePath() + File.separator + "sessions.ser");
-            log.debug("Enable session persistence result: %s", enablespResult.getExitStatus());
+            String sessionFileName = tmp.getAbsolutePath() + File.separator + "sessions.ser";
+            CommandResult enablespResult = glassfish.getCommandRunner().run("set", "configs.config.server-config.web-container.session-config.session-manager.manager-properties.session-file-name=" + sessionFileName);
+            log.debug("Enable session persistence in %s result: %s", sessionFileName, enablespResult.getExitStatus());
 
             glassfish.getDeployer().deploy(warFile, "--name", appName, "--keepstate=true");
 

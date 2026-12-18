@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -32,6 +32,8 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Timer;
 import java.util.TimerTask;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 import jakarta.jms.ConnectionFactory;
 import jakarta.jms.Destination;
@@ -47,9 +49,10 @@ import javax.naming.NamingException;
 
 import org.granite.clustering.DistributedDataFactory;
 import org.granite.clustering.TransientReference;
+import org.granite.config.GraniteConfig;
 import org.granite.context.GraniteContext;
 import org.granite.gravity.Channel;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 import org.granite.gravity.MessageReceivingException;
 import org.granite.logging.Logger;
 import org.granite.messaging.amf.io.AMF3Deserializer;
@@ -76,7 +79,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
 
     protected ConnectionFactory jmsConnectionFactory = null;
     protected jakarta.jms.Destination jmsDestination = null;
-    protected Map<String, JMSClient> jmsClients = new HashMap<String, JMSClient>();
+    protected ConcurrentMap<String, JMSClient> jmsClients = new ConcurrentHashMap<String, JMSClient>();
     protected String destinationName = null;
     protected boolean textMessages = false;
     protected boolean transactedSessions = false;
@@ -89,6 +92,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
     protected long failoverRetryInterval = DEFAULT_FAILOVER_RETRY_INTERVAL;
     protected int failoverRetryCount = DEFAULT_FAILOVER_RETRY_COUNT;
     protected long reconnectRetryInterval = DEFAULT_RECONNECT_RETRY_INTERVAL;
+
 
     @Override
     public void configure(XMap adapterProperties, XMap destinationProperties) throws ServiceException {
@@ -260,7 +264,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
 	            return error;
 	        }
     	}
-
+    	
     	log.debug("Channel %s tried to publish a message to topic %s", fromClient, topicId);
     	ErrorMessage error = new ErrorMessage(message, null);
     	error.setFaultString("Server.Publish.Denied");
@@ -314,7 +318,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
         private Channel channel = null;
         private String topic = null;
         private jakarta.jms.Connection jmsConnection = null;
-        private jakarta.jms.Session jmsProducerSession = null;
+        private jakarta.jms.Session jmsSession = null;
         private jakarta.jms.MessageProducer jmsProducer = null;
         private Map<String, JMSConsumer> consumers = new HashMap<String, JMSConsumer>();
         private boolean useGlassFishNoExceptionListenerWorkaround = false;
@@ -331,7 +335,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
 					consumer.reset();
 				consumers.clear();
 				jmsConnection = null;
-				jmsProducerSession = null;
+				jmsSession = null;
 			}
         }
 
@@ -379,21 +383,21 @@ public class JMSServiceAdapter extends ServiceAdapter {
             	log.error(e, "Could not close JMS Producer for channel " + channel.getId());
             }
             finally {
+                for (JMSConsumer consumer : consumers.values()) {
+                	try {
+                		consumer.close();
+                	}
+                	catch (JMSException e) {
+                		log.error(e, "Could not close JMS Consumer " + consumer.subscriptionId + " for channel " + channel.getId());
+                	}
+                }
             	try {
-	                if (jmsProducerSession != null)
-	                    jmsProducerSession.close();
+	                if (jmsSession != null)
+	                    jmsSession.close();
 	            }
 	            catch (JMSException e) {
-	            	log.error(e, "Could not close JMS Producer Session for channel " + channel.getId());
+	            	log.error(e, "Could not close JMS Session for channel " + channel.getId());
 	            }
-            }
-            for (JMSConsumer consumer : consumers.values()) {
-            	try {
-            		consumer.close();
-            	}
-            	catch (JMSException e) {
-            		log.error(e, "Could not close JMS Consumer " + consumer.subscriptionId + " for channel " + channel.getId());
-            	}
             }
             try {
                 jmsConnection.stop();
@@ -420,9 +424,9 @@ public class JMSServiceAdapter extends ServiceAdapter {
             	int retryCount = failoverRetryCount;
             	do {
 	                try {
-	                	jmsProducer = jmsProducerSession.createProducer(getProducerDestination(topic != null ? topic : this.topic));
+	                	jmsProducer = jmsSession.createProducer(getProducerDestination(topic != null ? topic : this.topic));
 	                	if (retryCount < failoverRetryCount)	// We come from a failover, try to recover session
-	                		jmsProducerSession.recover();
+	                		jmsSession.recover();
 	                	break;
 	                }
 	                catch (Exception e) {
@@ -449,15 +453,15 @@ public class JMSServiceAdapter extends ServiceAdapter {
                 log.debug("Created JMS Producer for channel %s", channel.getId());
             }
             catch (JMSException e) {
-            	jmsProducerSession.close();
-            	jmsProducerSession = null;
+            	jmsSession.close();
+            	jmsSession = null;
             	throw e;
             }
         }
 
         public void send(AsyncMessage message) throws Exception {
             Object msg = null;
-            if (Boolean.TRUE.equals(message.getHeader(Gravity.BYTEARRAY_BODY_HEADER))) {
+            if (Boolean.TRUE.equals(message.getHeader(GravityInternal.BYTEARRAY_BODY_HEADER))) {
             	byte[] byteArray = (byte[])message.getBody();
             	ByteArrayInputStream bais = new ByteArrayInputStream(byteArray);
             	AMF3Deserializer deser = new AMF3Deserializer(bais);
@@ -470,15 +474,15 @@ public class JMSServiceAdapter extends ServiceAdapter {
             internalSend(message.getHeaders(), msg, message.getMessageId(), message.getCorrelationId(), message.getTimestamp(), message.getTimeToLive());
         }
 
-        public void send(Map<String, ?> params, Object msg, long timeToLive) throws Exception {
+        public void send(Map<String, Object> params, Object msg, long timeToLive) throws Exception {
         	internalSend(params, msg, null, null, new Date().getTime(), timeToLive);
         }
         
-        public void internalSend(Map<String, ?> headers, Object msg, String messageId, String correlationId, long timestamp, long timeToLive) throws Exception {
+        public void internalSend(Map<String, Object> headers, Object msg, String messageId, String correlationId, long timestamp, long timeToLive) throws Exception {
             String topic = (String)headers.get(AsyncMessage.SUBTOPIC_HEADER);
                 
-            if (jmsProducerSession == null) {
-                jmsProducerSession = jmsConnection.createSession(transactedSessions, acknowledgeMode);
+            if (jmsSession == null) {
+                jmsSession = jmsConnection.createSession(transactedSessions, acknowledgeMode);
                 log.debug("Created JMS Producer Session for channel %s (transacted: %s, ack: %s)", channel.getId(), transactedSessions, acknowledgeMode);
             }
             
@@ -487,45 +491,35 @@ public class JMSServiceAdapter extends ServiceAdapter {
             
             jakarta.jms.Message jmsMessage = null;
             if (textMessages)
-                jmsMessage = jmsProducerSession.createTextMessage(msg.toString());
+                jmsMessage = jmsSession.createTextMessage(msg.toString());
             else
-                jmsMessage = jmsProducerSession.createObjectMessage((Serializable)msg);
+                jmsMessage = jmsSession.createObjectMessage((Serializable)msg);
 
             jmsMessage.setJMSMessageID(normalizeJMSMessageID(messageId));
             jmsMessage.setJMSCorrelationID(normalizeJMSMessageID(correlationId));
             jmsMessage.setJMSTimestamp(timestamp);
             jmsMessage.setJMSExpiration(timeToLive);
             
-            for (Map.Entry<String, ?> me : headers.entrySet()) {
+            for (Map.Entry<String, Object> me : headers.entrySet()) {
                 if ("JMSType".equals(me.getKey())) {
                     if (me.getValue() instanceof String)
-                        jmsMessage.setJMSType((String)me.getValue());
+                        jmsMessage.setJMSType((String) me.getValue());
                 }
                 else if ("JMSPriority".equals(me.getKey())) {
                     if (me.getValue() instanceof Integer)
-                        jmsMessage.setJMSPriority(((Integer)me.getValue()).intValue());
+                        jmsMessage.setJMSPriority((Integer) me.getValue());
                 }
-                else if (me.getValue() instanceof String)
-                    jmsMessage.setStringProperty(me.getKey(), (String)me.getValue());
-                else if (me.getValue() instanceof Boolean)
-                    jmsMessage.setBooleanProperty(me.getKey(), ((Boolean)me.getValue()).booleanValue());
-                else if (me.getValue() instanceof Integer)
-                    jmsMessage.setIntProperty(me.getKey(), ((Integer)me.getValue()).intValue());
-                else if (me.getValue() instanceof Long)
-                    jmsMessage.setLongProperty(me.getKey(), ((Long)me.getValue()).longValue());
-                else if (me.getValue() instanceof Double)
-                    jmsMessage.setDoubleProperty(me.getKey(), ((Double)me.getValue()).doubleValue());
-                else
+                else if (me.getValue() != null)
                     jmsMessage.setObjectProperty(me.getKey(), me.getValue());
             }
-
+            
             jmsProducer.send(jmsMessage);
             
             if (transactedSessions && !useGlassFishNoCommitWorkaround) {
             	// If we are in a container-managed transaction (data dispatch from an EJB interceptor for ex.), we should not commit the session
             	// but the behaviour is different between JBoss and GlassFish
             	try {
-            		jmsProducerSession.commit();
+            		jmsSession.commit();
             	}
             	catch (JMSException e) {
             		if (e.getMessage() != null && e.getMessage().startsWith("MQJMSRA_DS4001"))
@@ -551,7 +545,8 @@ public class JMSServiceAdapter extends ServiceAdapter {
         }
         
         public void subscribe(String selector, String destination, String topic) throws Exception {
-        	DistributedDataFactory distributedDataFactory = GraniteContext.getCurrentInstance().getGraniteConfig().getDistributedDataFactory();
+        	GraniteConfig graniteConfig = GraniteContext.getCurrentInstance().getGraniteConfig();
+        	DistributedDataFactory distributedDataFactory = graniteConfig.getDistributedDataFactory();
     		String subscriptionId = distributedDataFactory.getInstance().getDestinationSubscriptionId(destination);
     		if (subscriptionId != null)
     			internalSubscribe(subscriptionId, selector, destination, topic);
@@ -591,7 +586,6 @@ public class JMSServiceAdapter extends ServiceAdapter {
         private class JMSConsumer implements MessageListener {
 
             private String subscriptionId = null;
-            private jakarta.jms.Session jmsConsumerSession = null;
             private jakarta.jms.MessageConsumer jmsConsumer = null;
             private boolean noLocal = false;
             private String selector = null;
@@ -607,18 +601,19 @@ public class JMSServiceAdapter extends ServiceAdapter {
             }
             
             public void connect(String selector) throws Exception {
-            	if (jmsConsumerSession != null)
+                if (jmsConsumer != null)
             		return;
             	
             	this.selector = selector;
             	
             	// Reconnect to the JMS provider in case no producer has already done it
             	JMSClientImpl.this.connect();
-            	
-                jmsConsumerSession = jmsConnection.createSession(transactedSessions, acknowledgeMode);
-                if (reconnected)
-                	jmsConsumerSession.recover();
-                log.debug("Created JMS Consumer Session for channel %s (transacted: %s, ack: %s)", channel.getId(), transactedSessions, acknowledgeMode);
+                if (jmsSession == null) {
+                    jmsSession = jmsConnection.createSession(transactedSessions, acknowledgeMode);
+                    if (reconnected)
+                        jmsSession.recover();
+                    log.debug("Created JMS Consumer Session for channel %s (transacted: %s, ack: %s)", channel.getId(), transactedSessions, acknowledgeMode);
+                }
                 
                 if (reconnectTimer != null)
                 	reconnectTimer.cancel();
@@ -628,7 +623,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
                 	int retryCount = failoverRetryCount;
                 	do {
 		                try {
-		                	jmsConsumer = jmsConsumerSession.createConsumer(getConsumerDestination(topic), selector, noLocal);
+		                	jmsConsumer = jmsSession.createConsumer(getConsumerDestination(topic), selector, noLocal);
 		                	if (retryCount < failoverRetryCount)	// We come from a failover, try to recover session
 		                		reconnected = true;
 		                	break;
@@ -662,18 +657,18 @@ public class JMSServiceAdapter extends ServiceAdapter {
             }
 
             public void setSelector(String selector) throws Exception {
+                // To change the selector, just close the consumer but keep the session
                 if (jmsConsumer != null) {
                     jmsConsumer.close();
                     jmsConsumer = null;
                 }
-                
+
                 connect(selector);
                 log.debug("Changed selector to %s for JMS Consumer of channel %s", selector, channel.getId());
             }
             
             public void reset() {
             	jmsConsumer = null;
-            	jmsConsumerSession = null;
             	
             	final TimerTask reconnectTask = new TimerTask() {
 					@Override
@@ -699,17 +694,9 @@ public class JMSServiceAdapter extends ServiceAdapter {
 				if (reconnectTimer != null)
 					reconnectTimer.cancel();
 				
-                try {
-	            	if (jmsConsumer != null) {
-	                    jmsConsumer.close();
-	                    jmsConsumer = null;
-	                }
-                }
-                finally {
-	                if (jmsConsumerSession != null) {
-	                    jmsConsumerSession.close();
-	                    jmsConsumerSession = null;
-	                }
+            	if (jmsConsumer != null) {
+                    jmsConsumer.close();
+                    jmsConsumer = null;
                 }
             }
             
@@ -722,7 +709,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
                             message.acknowledge();
 
                         if (transactedSessions)
-                            jmsConsumerSession.commit();
+                            jmsSession.commit();
                     }
                     catch (JMSException e) {
                         log.error(e, "Could not ack/commit JMS onMessage");
@@ -745,7 +732,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
                         	// On JBoss 6, try to deserialize with application class loader if the previous attempt fails
                             ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
                             try {
-	                            Thread.currentThread().setContextClassLoader(getClass().getClassLoader());
+	                            Thread.currentThread().setContextClassLoader(JMSServiceAdapter.this.getClass().getClassLoader());
 	                            msg = jmsMessage.getObject();
                             }
                             finally {
@@ -759,7 +746,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
                         	// On JBoss 6, try to deserialize with application class loader if the previous attempt fails
                             ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
                             try {
-	                            Thread.currentThread().setContextClassLoader(getClass().getClassLoader());
+	                            Thread.currentThread().setContextClassLoader(JMSServiceAdapter.this.getClass().getClassLoader());
 	                            msg = jmsMessage.getObject();
 	                            useJBossTCCLDeserializationWorkaround = true;
                             }
@@ -771,7 +758,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
 
                     dmsg.setDestination(getDestination().getId());
                     
-                    if (Boolean.TRUE.equals(message.getBooleanProperty(Gravity.BYTEARRAY_BODY_HEADER))) {
+                    if (Boolean.TRUE.equals(message.getBooleanProperty(GravityInternal.BYTEARRAY_BODY_HEADER))) {
                         getGravity().initThread(null, channel.getClientType());
                         try {
 	                        ByteArrayOutputStream baos = new ByteArrayOutputStream(100);
@@ -810,7 +797,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
                 catch (IOException e) {
                     if (transactedSessions) {
                         try {
-                            jmsConsumerSession.rollback();
+                            jmsSession.rollback();
                         }
                         catch (JMSException f) {
                             log.error("Could not rollback JMS session, messageId: %s", dmsg.getMessageId());
@@ -822,7 +809,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
                 catch (JMSException e) {
                     if (transactedSessions) {
                         try {
-                            jmsConsumerSession.rollback();
+                            jmsSession.rollback();
                         }
                         catch (JMSException f) {
                             log.error("Could not rollback JMS session, messageId: %s", dmsg.getMessageId());
@@ -834,7 +821,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
                 catch (MessageReceivingException e) {
                     if (transactedSessions) {
                         try {
-                            jmsConsumerSession.rollback();
+                            jmsSession.rollback();
                         }
                         catch (JMSException f) {
                             log.error("Could not rollback JMS session, messageId: %s", dmsg.getMessageId());
@@ -849,7 +836,7 @@ public class JMSServiceAdapter extends ServiceAdapter {
                         message.acknowledge();
 
                     if (transactedSessions && !useGlassFishNoCommitWorkaround)
-                        jmsConsumerSession.commit();
+                        jmsSession.commit();
                 }
                 catch (JMSException e) {
                     if (e.getMessage() != null && e.getMessage().startsWith("MQJMSRA_DS4001"))

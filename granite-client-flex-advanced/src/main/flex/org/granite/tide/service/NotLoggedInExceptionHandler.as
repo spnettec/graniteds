@@ -1,6 +1,6 @@
 /*
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -52,7 +52,7 @@ package org.granite.tide.service {
 
 		
 		public function accepts(emsg:ErrorMessage):Boolean {
-			return emsg.faultCode == "Server.Security.NotLoggedIn";
+			return emsg.faultCode == "Server.Security.NotLoggedIn" || emsg.faultCode == "Client.Authentication";
 		}
 		
 		public function handle(serverSession:ServerSession, context:BaseContext, emsg:ErrorMessage):void {

@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -65,11 +65,27 @@ public interface DataManager {
     public boolean hasIdProperty(Object entity);
 
     /**
+     * Name of the id field for the entity
+     * @param entity object
+     * @return property name or null if not found
+     */
+    public String getIdPropertyName(Object entity);
+
+    /**
      * Return the persistent detached state of an entity (private field name __detachedState__)
      * @param entity object
      * @return detached state if field found, error if field not found
      */
     public String getDetachedState(Object entity);
+
+    /**
+     * Init state of a proxy object
+     * @param dest proxy object
+     * @param id proxy id
+     * @param initialized is initialized
+     * @param detachedState detached state
+     */
+    public void initProxy(Object dest, Object id, boolean initialized, String detachedState);
 
     /**
      * Define the target object as a proxy for the source entity
@@ -122,6 +138,21 @@ public interface DataManager {
      * @return uid or error if uid could not be generated
      */
     public String getUid(Object entity);
+
+    /**
+     * Name of the uid field for the entity
+     * @param entity object
+     * @return property name or null if not found
+     */
+    public String getUidPropertyName(Object entity);
+
+    /**
+     * Return the value of the property for the specified entity instance
+     * @param entity object instance
+     * @param name property name
+     * @return property exists
+     */
+    public boolean hasProperty(Object entity, String name);
 
     /**
      * Return a map of property values for the specified entity instance
@@ -206,6 +237,15 @@ public interface DataManager {
      * @return true if modified
      */
     public boolean isDeepDirtyEntity(Object entity);
+
+    /**
+     * Create an empty instance of the same class as the source
+      * @param source source object
+     * @param cast expected type
+     * @param <T> expected type
+     * @return new empty instance
+     */
+    public <T> T newInstance(Object source, Class<T> cast) throws IllegalAccessException, InstantiationException;
 
 
     /**

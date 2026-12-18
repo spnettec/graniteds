@@ -1,6 +1,6 @@
 /*
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -37,22 +37,15 @@ package org.granite.tide.collections {
     import flash.events.Event;
     import flash.events.IEventDispatcher;
     
-    import mx.binding.utils.BindingUtils;
     import mx.collections.*;
     import mx.collections.errors.ItemPendingError;
-    import mx.core.IPropertyChangeNotifier;
     import mx.core.IUID;
     import mx.core.mx_internal;
     import mx.events.CollectionEvent;
     import mx.events.CollectionEventKind;
     import mx.events.PropertyChangeEvent;
-    import mx.events.PropertyChangeEventKind;
     import mx.logging.ILogger;
     import mx.logging.Log;
-    import mx.rpc.events.FaultEvent;
-    import mx.rpc.events.ResultEvent;
-    import mx.utils.ArrayUtil;
-    import mx.utils.ObjectUtil;
     
     import org.granite.tide.BaseContext;
     import org.granite.tide.Tide;
@@ -139,10 +132,8 @@ package org.granite.tide.collections {
 		public function PagedCollection() {
 		    log.debug("create collection");
 			super();
-			var sort:Sort = new Sort();
-			sort.compareFunction = nullCompare;
-			sort.fields = [];
-			this.sort = sort;
+			// Wrap sort to avoid client-side sorting
+			super.sort = null;
 			_ipes = null;
 			_first = 0;
 			_last = 0;
@@ -157,9 +148,9 @@ package org.granite.tide.collections {
 			_componentName = componentName;
 			_context = context;
 		}
-		
-		
-		/**
+
+
+        /**
 		 *	Get total number of elements
 		 *  
 		 *  @return collection total length
@@ -265,7 +256,6 @@ package org.granite.tide.collections {
 			// Recheck sort fields to listen for asc/desc change events
 			// (AdvancedDataGrid does not dispatch sortChanged when only asc/desc is changed)
 			if (sort != null) {
-				sort.compareFunction = nullCompare;
 				if (sort.fields != null && sort.fields.length != _sortFieldListenersSet) {
 					for each (var field:Object in sort.fields)
 						field.addEventListener("descendingChanged", sortFieldChangeHandler, false, 0, true);
@@ -337,8 +327,6 @@ package org.granite.tide.collections {
 		 * 	@param event sort event
 		 */
 		private function sortChangedHandler(event:Event):void {
-			if (this.sort != null)
-				this.sort.compareFunction = nullCompare;	// Force compare function to do nothing as we use server-side sorting
 		    _fullRefresh = true;
 		}
 		
@@ -376,7 +364,8 @@ package org.granite.tide.collections {
 		 */
 		protected function initialize(event:TideResultEvent):void {
 		}
-		
+
+
 		/**
 		 * 	@private
 		 *	Event handler for results query
@@ -400,9 +389,6 @@ package org.granite.tide.collections {
 		 */
 		protected function handleResult(result:Object, event:TideResultEvent = null):void {
 			list = result.resultList as IList;
-			
-			if (this.sort != null)
-				this.sort.compareFunction = nullCompare;	// Avoid automatic sorting
 			
 			var expectedFirst:int = 0;
 			var expectedLast:int = 0;
@@ -513,22 +499,23 @@ package org.granite.tide.collections {
     		    _ipes = nextIpes;
     		}
 			
-//		    _ipes = null;
-		    
 		    if (event != null)
 		    	dispatchEvent(new CollectionEvent(COLLECTION_PAGE_CHANGE, false, false, RESULT, -1, -1, [ event ]));
 		    
 		    if (dispatchRefresh) {
-		        _tempSort = new NullSort();
+                // Hack with tempSort to prevent from client sorting during refresh
+				_tempSort = new NullSort();
+				var saveLocalIndex:Array = localIndex;
 	        	saveThrowIpe = _throwIpe;
 				try {
 		            _throwIpe = false;
 			        super.refresh();
+					localIndex = saveLocalIndex;	// May have been cleared by super.refresh()
 				}
 				finally {
 			    	_throwIpe = saveThrowIpe;
+					_tempSort = null;
 				}
-		        _tempSort = null;
 		    }
 		    
 		    _maxGetAfterHandle = -1;
@@ -538,35 +525,19 @@ package org.granite.tide.collections {
 		    	dispatchEvent(new CollectionEvent(CollectionEvent.COLLECTION_CHANGE, false, false, CollectionEventKind.RESET));
 		}
 		
-		
-//		public override function dispatchEvent(event:Event):Boolean {
-//			if (_tempSort is NullSort && event is CollectionEvent && CollectionEvent(event).kind == CollectionEventKind.REFRESH)
-//				CollectionEvent(event).kind = CollectionEventKind.RESET;
-//			return super.dispatchEvent(event);
-//		} 
-    	
-		
+		// Hack with tempSort to prevent from client sorting during refresh
 		private var _tempSort:NullSort = null;
-    	
-    	// All this ugly hack because ListCollectionView.revision is private
-        mx_internal override function getBookmarkIndex(bookmark:CursorBookmark):int {
-        	var saveThrowIpe:Boolean = _throwIpe;
-            _throwIpe = false;
-            var index:int = super.getBookmarkIndex(bookmark);
-            _throwIpe = saveThrowIpe;
-            return index;
-        }
- 
- 
+
+
 		// Override get/set list/dispatch/reset^M
 		// to avoid the call to reset() in ListCollectionView when the received list^M
-		// is updated^M
+		// is updated
 		public override function dispatchEvent(event:Event):Boolean {
 			if (event.type == "listChanged")
 				return false;
 			return super.dispatchEvent(event);
 		}
-		
+			
 		private var _settingList:Boolean = false;
 		
 		public override function set list(value:IList):void {
@@ -578,21 +549,41 @@ package org.granite.tide.collections {
 				_settingList = false;
 			}
 		}
-		
+			
 		mx_internal override function reset():void {
 			if (_settingList)
 				return;
 			super.mx_internal::reset();
 		}
-																							
+		
+		
+		public override function get filterFunction():Function {
+			// filterFunction cannot be null at the same time as sort
+			// because localIndex is not null and ListCollectionView expects localIndex not null only when sort or filter is active
+			if (_context && _context.meta_merging)
+				return noFilter;
+			return null;
+		}
+		
+		public override function set filterFunction(f:Function):void {
+		}
+		
+		private function noFilter(item:Object):Boolean {
+			return true;
+		}
+		
         CONFIG::flex40 {
-            [Bindable("sortChanged")]
-            public override function get sort():Sort {
-                if (_tempSort && !_tempSort.sorted)
-                    return _tempSort;
-                return super.sort;
-            }
-
+	        [Bindable("sortChanged")]
+	        public override function get sort():Sort {
+				// Ignore sort during refresh
+				if (_tempSort && !_tempSort.sorted)
+					return _tempSort;
+				// Ignore sort during merge
+				if (_context && _context.meta_merging)
+					return null;
+	            return super.sort;
+	        }
+			
             public override function set sort(newSort:Sort):void {
                 // Track changes on sort fields
                 if (sort != null && sort.fields != null) {
@@ -600,15 +591,23 @@ package org.granite.tide.collections {
                         field.removeEventListener("descendingChanged", sortFieldChangeHandler);
                 }
                 _sortFieldListenersSet = 0;
-                super.sort = newSort;
+				// Update wrapped sort
+				if (super.sort == null)
+					super.sort = new RemoteSort(newSort);
+				else
+					RemoteSort(super.sort).wrappedSort = newSort;
             }
         }
-
+		
         CONFIG::flex45 {
             [Bindable("sortChanged")]
             public override function get sort():ISort {
-                if (_tempSort && !_tempSort.sorted)
-                    return _tempSort;
+				// Ignore sort during refresh
+				if (_tempSort && !_tempSort.sorted)
+					return _tempSort;
+				// Ignore sort during merge
+				if (_context && _context.meta_merging)
+					return null;
                 return super.sort;
             }
 
@@ -619,10 +618,29 @@ package org.granite.tide.collections {
                         field.removeEventListener("descendingChanged", sortFieldChangeHandler);
                 }
                 _sortFieldListenersSet = 0;
-                super.sort = newSort;
+				// Update wrapped sort
+				if (super.sort == null)
+					super.sort = new RemoteSort(newSort);
+				else
+					RemoteSort(super.sort).wrappedSort = newSort;
             }
         }
-		
+
+
+        // Ugly hack because ListCollectionView.revision is private
+        mx_internal override function getBookmarkIndex(bookmark:CursorBookmark):int {
+            var saveThrowIpe:Boolean = _throwIpe;
+            _throwIpe = false;
+            try {
+                var index:int = super.getBookmarkIndex(bookmark);
+            }
+            finally {
+                _throwIpe = saveThrowIpe;
+            }
+            return index;
+        }
+
+
 		/**
 		 *  @private
 		 *	Event handler for results fault
@@ -831,24 +849,7 @@ package org.granite.tide.collections {
 			
 			return -1;
 		}
-		
-		
-		private function nullCompare(o1:Object, o2:Object, fields:Array = null):int {
-			if (o1 is IUID && o2 is IUID) {
-				if (IUID(o1).uid == IUID(o2).uid)
-					return 0;
-				return 1;
-			}
-			// GDS-523
-			if (o1 != null && o2 != null && o1.hasOwnProperty(uidProperty) && o2.hasOwnProperty(uidProperty)) {
-				if (o1[uidProperty] == o2[uidProperty])
-					return 0;
-				return 1;
-			}
-			return 0;
-		}
-		
-		
+			
         protected function startTrackUpdates(item:Object):void {
             if (item && item is IEventDispatcher)
                 IEventDispatcher(item).addEventListener(PropertyChangeEvent.PROPERTY_CHANGE, itemUpdateHandler, false, 0, true);
@@ -874,15 +875,57 @@ package org.granite.tide.collections {
 
 import mx.collections.Sort;
 
+
 class NullSort extends Sort {
+	
+	private var _sorted:Boolean = false;
+	
+	public function get sorted():Boolean {
+		return _sorted;
+	}
+	
+	public override function sort(array:Array):void {
+		_sorted = true;
+	}
+}
+
+class RemoteSort extends Sort {
     
-    private var _sorted:Boolean = false;
-    
-    public function get sorted():Boolean {
-        return _sorted;
-    }
+	private var _wrappedSort:Object = null;
+	
+	public function RemoteSort(sort:Object = null):void {
+		_wrappedSort = sort;
+	}
+	
+	public function set wrappedSort(sort:Object):void {
+		if (sort !== this)
+			_wrappedSort = sort;
+	}
+	
+	public override function propertyAffectsSort(property:String):Boolean {
+		return false;
+	}
+	
+	public override function findItem(items:Array, values:Object, mode:String, returnInsertionIndex:Boolean = false, compareFunction:Function = null):int {
+		for (var i:int = 0; i < items.length; i++) {
+			if (items[i] === values)
+				return i;
+		}
+		return -1;
+	}
+	
+	public override function get fields():Array {
+		return _wrappedSort != null ? _wrappedSort.fields : [];
+	}
+	
+	public override function set fields(fields:Array):void {
+		if (_wrappedSort)
+			_wrappedSort.fields = fields;
+	}
     
     public override function sort(array:Array):void {
-        _sorted = true;
     }
+	
+	public override function reverse():void {		
+	}
 }

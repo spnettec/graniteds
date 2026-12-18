@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -37,8 +37,9 @@ package org.granite.client.persistence.collection.observable;
 import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
+import java.util.Set;
 
-import org.granite.client.collection.ObservableSet;
+import org.granite.binding.collection.ObservableSetWrapper;
 import org.granite.client.persistence.Loader;
 import org.granite.client.persistence.collection.PersistentCollection;
 import org.granite.client.persistence.collection.PersistentSet;
@@ -47,12 +48,26 @@ import org.granite.client.persistence.collection.UnsafePersistentCollection;
 /**
  * @author William DRAI
  */
-public class ObservablePersistentSet<E> extends ObservableSet<E> implements UnsafePersistentCollection<PersistentSet<E>> {
+public class ObservablePersistentSet<E> extends ObservableSetWrapper<E> implements UnsafePersistentCollection<Set<E>> {
 	
     private static final long serialVersionUID = 1L;
 	
+	private final PersistentSet<E> persistentSet;
+	
+	public ObservablePersistentSet() {
+		super(new PersistentSet<E>());
+		this.persistentSet = (PersistentSet<E>)getWrappedObservable();
+	}
+	
 	public ObservablePersistentSet(PersistentSet<E> persistentSet) {
 		super(persistentSet);
+		
+		this.persistentSet = persistentSet;
+	}
+	
+	@Override
+	public PersistentSet<E> internalPersistentCollection() {
+		return persistentSet;
 	}
 
 	@Override
@@ -76,8 +91,13 @@ public class ObservablePersistentSet<E> extends ObservableSet<E> implements Unsa
 	}
 
 	@Override
-	public void initialize() {
-		internalPersistentCollection().initialize();
+	public void initialize(Set<E> set, Initializer<Set<E>> initializer) {
+		internalPersistentCollection().initialize(set, initializer != null ? initializer : new Initializer<Set<E>>() {
+			@Override
+			public void initialize(Set<E> set) {
+				addAll(set);
+			}
+		});
 	}
 
 	@Override
@@ -86,17 +106,17 @@ public class ObservablePersistentSet<E> extends ObservableSet<E> implements Unsa
 	}
 
 	@Override
-	public PersistentCollection clone(boolean uninitialize) {
+	public PersistentCollection<Set<E>> clone(boolean uninitialize) {
 		return internalPersistentCollection().clone(uninitialize);
 	}
 
 	@Override
-	public Loader<PersistentCollection> getLoader() {
+	public Loader<Set<E>> getLoader() {
 		return internalPersistentCollection().getLoader();
 	}
 
 	@Override
-	public void setLoader(Loader<PersistentCollection> loader) {
+	public void setLoader(Loader<Set<E>> loader) {
 		internalPersistentCollection().setLoader(loader);
 	}
 
@@ -116,33 +136,28 @@ public class ObservablePersistentSet<E> extends ObservableSet<E> implements Unsa
 	}
 
     @Override
-    public void addListener(ChangeListener listener) {
+    public void addListener(ChangeListener<Set<E>> listener) {
     	internalPersistentCollection().addListener(listener);
     }
 
     @Override
-    public void removeListener(ChangeListener listener) {
+    public void removeListener(ChangeListener<Set<E>> listener) {
     	internalPersistentCollection().removeListener(listener);
     }
 
     @Override
-    public void addListener(InitializationListener listener) {
+    public void addListener(InitializationListener<Set<E>> listener) {
     	internalPersistentCollection().addListener(listener);
     }
 
     @Override
-    public void removeListener(InitializationListener listener) {
+    public void removeListener(InitializationListener<Set<E>> listener) {
     	internalPersistentCollection().removeListener(listener);
     }
 
 	@Override
-	public void withInitialized(InitializationCallback callback) {
+	public void withInitialized(InitializationCallback<Set<E>> callback) {
 		internalPersistentCollection().withInitialized(callback);
-	}
-	
-	@Override
-	public PersistentSet<E> internalPersistentCollection() {
-		return internalPersistentCollection();
 	}
 
 }

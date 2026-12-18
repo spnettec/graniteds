@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -30,8 +30,9 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import org.granite.config.flex.Adapter;
 import org.granite.config.flex.Destination;
+import org.granite.config.flex.ServicesConfig;
 import org.granite.context.GraniteContext;
-import org.granite.gravity.Gravity;
+import org.granite.gravity.GravityInternal;
 import org.granite.logging.Logger;
 import org.granite.messaging.service.ServiceException;
 import org.granite.util.TypeUtil;
@@ -51,13 +52,13 @@ public class AdapterFactory implements Serializable {
     private static final Logger log = Logger.getLogger(AdapterFactory.class);
     private static final ReentrantLock lock = new ReentrantLock();
 
-    private Gravity gravity;
+    private GravityInternal gravity;
     private Map<String, ServiceAdapter> adaptersCache = new ConcurrentHashMap<String, ServiceAdapter>();
     private List<ServiceAdapter> adapters = new ArrayList<ServiceAdapter>();
     private static Class<SimpleServiceAdapter> defaultAdapterClass = SimpleServiceAdapter.class;
 
 
-    public AdapterFactory(Gravity gravity) {
+    public AdapterFactory(GravityInternal gravity) {
         this.gravity = gravity;
     }
 
@@ -79,7 +80,8 @@ public class AdapterFactory implements Serializable {
 
         log.debug(">> Finding serviceAdapter for messageType: %s and destinationId: %s", messageType, destinationId);
 
-        Destination destination = context.getServicesConfig().findDestinationById(messageType, destinationId);
+        ServicesConfig servicesConfig = context.getServicesConfig();
+        Destination destination = servicesConfig.findDestinationById(messageType, destinationId);
         if (destination == null) {
             log.debug(">> No destination found: %s", destinationId);
             return null;

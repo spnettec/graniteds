@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 
 import flex.messaging.messages.Message;
+
 import org.granite.client.messaging.ClientAliasRegistry;
 import org.granite.client.messaging.ServerApp;
 import org.granite.client.messaging.codec.MessagingCodec;
@@ -38,8 +39,8 @@ import org.granite.client.messaging.transport.TransportException;
 import org.granite.client.platform.Platform;
 import org.granite.messaging.AliasRegistry;
 import org.granite.messaging.amf.AMF0Message;
-import org.granite.scan.ServiceLoader;
 import org.granite.util.ContentType;
+import org.granite.util.ServiceLoader;
 
 /**
  * @author Franck WOLFF
@@ -59,6 +60,7 @@ public abstract class AbstractChannelFactory implements ChannelFactory {
 	protected AliasRegistry aliasRegistry = null;
 
 	protected Long defaultTimeToLive = null;
+	protected Long defaultMaxReconnectAttempts = null;
 
 	
 	protected AbstractChannelFactory(ContentType contentType) {
@@ -100,6 +102,10 @@ public abstract class AbstractChannelFactory implements ChannelFactory {
 		this.defaultTimeToLive = Long.valueOf(defaultTimeToLive);
 	}
 
+	public void setDefaultMaxReconnectAttempts(long maxReconnectAttempts) {
+		this.defaultMaxReconnectAttempts = Long.valueOf(maxReconnectAttempts);
+	}
+
 	public void setAliasRegistry(AliasRegistry aliasRegistry) {
 	    this.aliasRegistry = aliasRegistry;
 	}
@@ -132,6 +138,10 @@ public abstract class AbstractChannelFactory implements ChannelFactory {
         return messagingTransport;
     }
 
+    public Map<String, Transport> getMessagingTransports() {
+        return messagingTransports;
+    }
+    
     public Transport getMessagingTransport(String channelType) {
         if (channelType != null && messagingTransports.containsKey(channelType))
             return messagingTransports.get(channelType);
@@ -153,21 +163,24 @@ public abstract class AbstractChannelFactory implements ChannelFactory {
 	public void start() {
 		Platform platform = Platform.getInstance();
 		platform.setContext(context);
-		
+
 		if (remotingTransport == null)
 			remotingTransport = Platform.getInstance().newRemotingTransport();
 		
-		if (!remotingTransport.isStarted() && !remotingTransport.start())
-			throw new TransportException("Could not start remoting transport: " + remotingTransport);
-		
-		if (messagingTransport == null) {
+        defaultChannelType = Platform.getInstance().defaultChannelType();
+
+        if (messagingTransport == null) {
 			messagingTransport = Platform.getInstance().newMessagingTransport();
 			if (messagingTransport == null)
 				messagingTransport = remotingTransport;
 		}
 
-        for (Map.Entry<String, Transport> me : Platform.getInstance().getMessagingTransports().entrySet())
-            messagingTransports.put(me.getKey(), me.getValue());
+        if (!messagingTransports.containsKey(defaultChannelType))
+            messagingTransports.put(defaultChannelType, messagingTransport);
+        for (Map.Entry<String, Transport> me : Platform.getInstance().getMessagingTransports().entrySet()) {
+            if (!messagingTransports.containsKey(me.getKey()))
+                messagingTransports.put(me.getKey(), me.getValue());
+        }
 
 		if (aliasRegistry == null)
 			aliasRegistry = new ClientAliasRegistry();
@@ -242,6 +255,11 @@ public abstract class AbstractChannelFactory implements ChannelFactory {
 
     @Override
     public RemotingChannel newRemotingChannel(String id, ServerApp serverApp, int maxConcurrentRequests) {
+        if (getRemotingTransport() == null)
+            throw new RuntimeException("Remoting transport not defined, start the ChannelFactory first");
+        if (!getRemotingTransport().isStarted() && !getRemotingTransport().start())
+            throw new TransportException("Could not start remoting transport: " + getRemotingTransport());
+
         RemotingChannel channel = defaultChannelBuilder.buildRemotingChannel(getRemotingChannelClass(), id, serverApp, maxConcurrentRequests, getRemotingTransport(), newMessagingCodec(AMF0Message.class));
         if (defaultTimeToLive != null)
             channel.setDefaultTimeToLive(defaultTimeToLive);
@@ -288,6 +306,8 @@ public abstract class AbstractChannelFactory implements ChannelFactory {
             if (channel != null) {
                 if (defaultTimeToLive != null)
                     channel.setDefaultTimeToLive(defaultTimeToLive);
+                if (defaultMaxReconnectAttempts != null)
+                	channel.setDefaultMaxReconnectAttempts(defaultMaxReconnectAttempts);
                 return channel;
             }
         }
@@ -296,6 +316,8 @@ public abstract class AbstractChannelFactory implements ChannelFactory {
             throw new RuntimeException("Could not build channel for type " + channelType + " and uri " + uri);
 		if (defaultTimeToLive != null)
 			channel.setDefaultTimeToLive(defaultTimeToLive);
+        if (defaultMaxReconnectAttempts != null)
+        	channel.setDefaultMaxReconnectAttempts(defaultMaxReconnectAttempts);
 		return channel;
 	}
 
@@ -312,6 +334,8 @@ public abstract class AbstractChannelFactory implements ChannelFactory {
             if (channel != null) {
                 if (defaultTimeToLive != null)
                     channel.setDefaultTimeToLive(defaultTimeToLive);
+                if (defaultMaxReconnectAttempts != null)
+                	channel.setDefaultMaxReconnectAttempts(defaultMaxReconnectAttempts);
                 return channel;
             }
         }
@@ -320,6 +344,8 @@ public abstract class AbstractChannelFactory implements ChannelFactory {
             throw new RuntimeException("Could not build channel for type " + channelType + " and server " + serverApp.getServerName());
         if (defaultTimeToLive != null)
             channel.setDefaultTimeToLive(defaultTimeToLive);
+        if (defaultMaxReconnectAttempts != null)
+        	channel.setDefaultMaxReconnectAttempts(defaultMaxReconnectAttempts);
         return channel;
     }
 

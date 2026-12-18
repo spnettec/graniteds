@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -37,13 +37,17 @@ import org.granite.client.messaging.events.ResultEvent;
 import org.granite.client.messaging.events.TimeoutEvent;
 import org.granite.client.messaging.messages.RequestMessage;
 import org.granite.client.messaging.messages.ResponseMessage;
+import org.granite.client.messaging.messages.requests.DisconnectMessage;
 import org.granite.client.messaging.messages.responses.FaultMessage;
 import org.granite.client.messaging.messages.responses.ResultMessage;
+import org.granite.logging.Logger;
 
 /**
  * @author Franck WOLFF
  */
 public class AsyncToken extends TimerTask implements ResponseMessageFuture {
+	
+	private static final Logger log = Logger.getLogger(AsyncToken.class);
 	
 	private final RequestMessage request;
 	private final List<ResponseListener> listeners = new ArrayList<ResponseListener>();
@@ -82,6 +86,10 @@ public class AsyncToken extends TimerTask implements ResponseMessageFuture {
 		return request;
 	}
 	
+	public boolean isDisconnectRequest() {
+		return request instanceof DisconnectMessage;
+	}
+	
 	public synchronized Event setChannelListener(ResponseListener channelListener) {
 		if (event == null)
 			this.channelListener = channelListener;
@@ -90,8 +98,13 @@ public class AsyncToken extends TimerTask implements ResponseMessageFuture {
 
 	@Override
 	public void run() {
-		// Try to dispatch a TimeoutEvent.
-		dispatchTimeout(System.currentTimeMillis());
+		try {
+			// Try to dispatch a TimeoutEvent.
+			dispatchTimeout(System.currentTimeMillis());
+		}
+		catch (Throwable e) {
+			log.error(e, "Error while executing token task for request " + request);
+		}
 	}
 
 	@Override
@@ -102,10 +115,15 @@ public class AsyncToken extends TimerTask implements ResponseMessageFuture {
 
 	@Override
 	public ResponseMessage get() throws InterruptedException, ExecutionException, TimeoutException {
+		return get(0);
+	}
+
+	@Override
+	public ResponseMessage get(long timeout) throws InterruptedException, ExecutionException, TimeoutException {
 		synchronized (this) {
 			if (event == null) {
 				try {
-					wait();
+					wait(timeout);
 				}
 				catch (InterruptedException e) {
 					if (dispatchCancelled())

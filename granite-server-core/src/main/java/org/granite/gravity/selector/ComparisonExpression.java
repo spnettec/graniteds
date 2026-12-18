@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -111,17 +111,11 @@ public abstract class ComparisonExpression extends BinaryExpression implements B
             likePattern = Pattern.compile(regexp.toString(), Pattern.DOTALL);
         }
 
-        /**
-         * @see org.apache.activemq.filter.UnaryExpression#getExpressionSymbol()
-         */
         @Override
         public String getExpressionSymbol() {
             return "LIKE";
         }
 
-        /**
-         * @see org.apache.activemq.filter.Expression#evaluate(MessageEvaluationContext)
-         */
         public Object evaluate(MessageEvaluationContext message) throws JMSException {
 
             Object rv = this.getRight().evaluate(message);

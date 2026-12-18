@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,11 +21,11 @@
  */
 package org.granite.gravity.jetty8;
 
-import javax.servlet.ServletContext;
-
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.nio.SelectChannelConnector;
 import org.eclipse.jetty.websocket.WebSocketHandler;
+
+import javax.servlet.ServletContext;
 
 
 public class EmbeddedJettyWebSocketServer extends Server {

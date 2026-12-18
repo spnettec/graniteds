@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -24,7 +24,6 @@ package org.granite.test.generator.services;
 import java.io.File;
 
 import org.junit.Assert;
-
 import org.granite.generator.Generator;
 import org.granite.generator.as3.JavaAs3GroovyConfiguration;
 import org.granite.generator.as3.JavaAs3GroovyTransformer;
@@ -37,6 +36,7 @@ import org.granite.generator.gsp.GroovyTemplate;
 import org.granite.test.generator.MockJavaAs3GroovyConfiguration;
 import org.granite.test.generator.MockListener;
 import org.granite.test.generator.Util;
+import org.granite.test.generator.entities.Entity1;
 import org.junit.Test;
 
 public class TestGenRemoteDestination {
@@ -119,6 +119,32 @@ public class TestGenRemoteDestination {
 		Assert.assertTrue("Base contains doSomething", base.indexOf("public function doSomething(resultHandler:Object = null, faultHandler:Function = null):AsyncToken") >= 0);
 		Assert.assertTrue("Base contains doSomethingElse", base.indexOf("public function doSomethingElse(arg0:String, resultHandler:Object = null, faultHandler:Function = null):AsyncToken") >= 0);
 		Assert.assertFalse("Base contains private", base.indexOf("testInternal") >= 0);
+	}
+	
+	@Test
+	public void testTideTemplateLazyParameter() throws Exception {
+		MockJavaAs3GroovyConfiguration config = new MockJavaAs3GroovyConfiguration();
+		config.setTide(true);
+		config.addFileSetClasses(EntityService.class, Entity1.class);
+		JavaAs3GroovyTransformer provider = new JavaAs3GroovyTransformer(config, new MockListener()) {
+			@Override
+			public boolean isOutdated(JavaAs3Input input, GroovyTemplate template, File outputFile, boolean hasBaseTemplate) {
+				return true;
+			}
+		};
+		Generator generator = new Generator(config);
+		generator.add(provider);
+		JavaAs3Input input = new JavaAs3Input(EntityService.class, 
+				new File(EntityService.class.getClassLoader().getResource(EntityService.class.getName().replace('.', '/') + ".class").toURI()));
+		JavaAs3Output[] outputs = (JavaAs3Output[])generator.generate(input);
+		
+		Assert.assertEquals("Output", 2, outputs.length);
+		
+		String base = Util.readFile(outputs[0].getFile());
+		Assert.assertTrue("Base contains saveLazy", base.indexOf("[Lazy(\"arg0\")]") >= 0);
+		Assert.assertTrue("Base contains saveLazy", base.indexOf("public function saveLazy(arg0:Entity1, resultHandler:Object = null, faultHandler:Function = null):AsyncToken") >= 0);
+		Assert.assertTrue("Base contains saveLazy2", base.indexOf("[Lazy(\"entity\")]") >= 0);
+		Assert.assertTrue("Base contains saveLazy2", base.indexOf("public function saveLazy2(arg0:String, entity:Entity1, resultHandler:Object = null, faultHandler:Function = null):AsyncToken") >= 0);
 	}
 	
 }

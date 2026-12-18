@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -69,7 +69,8 @@ public class TideDataPublishingAdvisor extends AbstractPointcutAdvisor {
 		private static final long serialVersionUID = 1L;
 
 		public boolean matches(Method method, Class<?> targetClass) {
-			return targetClass.isAnnotationPresent(DataEnabled.class) && targetClass.getAnnotation(DataEnabled.class).useInterceptor();
+			return targetClass.isAnnotationPresent(DataEnabled.class) 
+					&& !targetClass.getAnnotation(DataEnabled.class).topic().equals("") && targetClass.getAnnotation(DataEnabled.class).useInterceptor();
 		}
 	}
 

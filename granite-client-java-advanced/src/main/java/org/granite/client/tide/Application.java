@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -61,7 +61,8 @@ public interface Application {
 
     /**
      * Integration with deferred execution of a runnable on the UI thread
+     * @param context context to run the UI thread
      * @param runnable runnable to execute in the UI thread
      */
-	public void execute(Runnable runnable);
+	public void execute(Object context, Runnable runnable);
 }

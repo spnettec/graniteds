@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -22,13 +22,23 @@
 package org.granite.gravity;
 
 import java.io.Serializable;
+import java.security.Principal;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import javax.management.ObjectName;
 
@@ -47,13 +57,14 @@ import org.granite.jmx.MBeanServerLocator;
 import org.granite.jmx.OpenMBean;
 import org.granite.logging.Logger;
 import org.granite.messaging.amf.process.AMF3MessageInterceptor;
-import org.granite.messaging.jmf.SharedContext;
+import org.granite.messaging.service.security.AbstractSecurityContext;
 import org.granite.messaging.service.security.SecurityService;
 import org.granite.messaging.service.security.SecurityServiceException;
 import org.granite.messaging.webapp.ServletGraniteContext;
-import org.granite.scan.ServiceLoader;
+import org.granite.util.ServiceLoader;
 import org.granite.util.TypeUtil;
 import org.granite.util.UUIDUtil;
+import org.granite.util.XMap;
 
 import flex.messaging.messages.AcknowledgeMessage;
 import flex.messaging.messages.AsyncMessage;
@@ -65,7 +76,7 @@ import flex.messaging.messages.Message;
  * @author William DRAI
  * @author Franck WOLFF
  */
-public class DefaultGravity implements Gravity, DefaultGravityMBean {
+public class DefaultGravity implements Gravity, GravityInternal, DefaultGravityMBean {
 
     ///////////////////////////////////////////////////////////////////////////
     // Fields.
@@ -75,10 +86,11 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
     private final Map<String, Object> applicationMap = new HashMap<String, Object>();
     private final ConcurrentHashMap<String, TimeChannel<?>> channels = new ConcurrentHashMap<String, TimeChannel<?>>();
     
+    private final CopyOnWriteArraySet<Listener> listeners = new CopyOnWriteArraySet<Listener>();
+    
     private GravityConfig gravityConfig = null;
     private ServicesConfig servicesConfig = null;
     private GraniteConfig graniteConfig = null;
-    private SharedContext sharedContext = null;
 
     private Channel serverChannel = null;
     private AdapterFactory adapterFactory = null;
@@ -87,19 +99,19 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
     private UdpReceiverFactory udpReceiverFactory = null;
 
     private Timer channelsTimer;
+    private Timer repliesCleanupTimer;
     private boolean started;
 
     ///////////////////////////////////////////////////////////////////////////
     // Constructor.
 
-    public DefaultGravity(GravityConfig gravityConfig, ServicesConfig servicesConfig, GraniteConfig graniteConfig, SharedContext sharedContext) {
+    public DefaultGravity(GravityConfig gravityConfig, ServicesConfig servicesConfig, GraniteConfig graniteConfig) {
         if (gravityConfig == null || servicesConfig == null || graniteConfig == null)
             throw new NullPointerException("All arguments must be non null.");
 
         this.gravityConfig = gravityConfig;
         this.servicesConfig = servicesConfig;
         this.graniteConfig = graniteConfig;
-        this.sharedContext = sharedContext;
     }
 
     ///////////////////////////////////////////////////////////////////////////
@@ -116,11 +128,7 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 	public GraniteConfig getGraniteConfig() {
         return graniteConfig;
     }
-
-    public SharedContext getSharedContext() {
-        return sharedContext;
-    }
-
+	
 	public boolean isStarted() {
         return started;
     }
@@ -164,6 +172,8 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
     protected void internalStart() {
         gravityPool = new GravityPool(gravityConfig);
         channelsTimer = new Timer();
+        repliesCleanupTimer = new Timer();
+        repliesCleanupTimer.scheduleAtFixedRate(new AsyncRepliesCleanup(), 10000L, 10000L);
         
         if (graniteConfig.isRegisterMBeans()) {
 	        try {
@@ -224,6 +234,15 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
         			log.error(e, "Error while cancelling channels timer");
 				}
 	            channelsTimer = null;
+            }
+
+            if (repliesCleanupTimer != null) {
+                try {
+                    repliesCleanupTimer.cancel();
+                } catch (Exception e) {
+                    log.error(e, "Error while cancelling replies cleanup timer");
+                }
+                repliesCleanupTimer = null;
             }
         	
         	if (gravityPool != null) {
@@ -407,13 +426,14 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 		TimeChannel<C> timeChannel = (TimeChannel<C>)channels.get(clientId);
         if (timeChannel == null) {
 	        // Look for existing channel id/subscriptions in distributed data (clustering).
-        	try {
+            log.debug("Lookup channel %s in distributed data", clientId);
+            try {
 	        	DistributedData gdd = graniteConfig.getDistributedDataFactory().getInstance();
 	        	if (gdd != null && gdd.hasChannelId(clientId)) {
 	        		log.debug("Found channel id in distributed data: %s", clientId);
 	        		String channelFactoryClassName = gdd.getChannelFactoryClassName(clientId);
                     String clientType = gdd.getChannelClientType(clientId);
-	        		channelFactory = (ChannelFactory<C>)TypeUtil.newInstance(channelFactoryClassName, new Class<?>[] { Gravity.class }, new Object[] { this });
+	        		channelFactory = (ChannelFactory<C>)TypeUtil.newInstance(channelFactoryClassName, new Class<?>[] { GravityInternal.class }, new Object[] { this });
 	        		C channel = channelFactory.newChannel(clientId, clientType);
 	    	    	timeChannel = new TimeChannel<C>(channel);
 	    	        if (channels.putIfAbsent(clientId, timeChannel) == null) {
@@ -525,6 +545,14 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
     ///////////////////////////////////////////////////////////////////////////
     // Incoming message handling.
 
+    public Message handleMessage(Message message) {
+        return handleMessage(null, message, false);
+    }
+
+    public Message handleMessage(Message message, boolean skipInterceptor) {
+        return handleMessage(null, message, skipInterceptor);
+    }
+
     public Message handleMessage(final ChannelFactory<?> channelFactory, Message message) {
     	return handleMessage(channelFactory, message, false);
     }
@@ -533,7 +561,7 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 
         AMF3MessageInterceptor interceptor = null;
         if (!skipInterceptor)
-        	interceptor = GraniteContext.getCurrentInstance().getGraniteConfig().getAmf3MessageInterceptor();
+        	interceptor = ((GraniteConfig)GraniteContext.getCurrentInstance().getGraniteConfig()).getAmf3MessageInterceptor();
         
         Message reply = null;
         boolean publish = false;
@@ -549,7 +577,7 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 	
 	            case CommandMessage.LOGIN_OPERATION:
 	            case CommandMessage.LOGOUT_OPERATION:
-	                return handleSecurityMessage(command);
+	                return handleSecurityMessage(channelFactory, command);
 	
 	            case CommandMessage.CLIENT_PING_OPERATION:
 	                return handlePingMessage(channelFactory, command);
@@ -604,17 +632,268 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
     public void releaseThread() {
     	GraniteContext.release();
 	}
+    
+    public void registerListener(Listener listener) {
+    	listeners.add(listener);
+    }
+    
+    public void unregisterListener(Listener listener) {
+    	listeners.remove(listener);
+    }
+    
+    public void notifyConnected(Channel channel) {
+    	for (Listener listener : listeners) {
+    		try {
+    			listener.connected(channel);
+			}
+			catch (Throwable t) {
+				log.error(t, "Error calling connected listener");
+			}
+    	}
+    }
+    
+    public void notifyDisconnected(Channel channel) {
+    	for (Listener listener : listeners) {
+    		try {
+    			listener.disconnected(channel);
+			}
+			catch (Throwable t) {
+				log.error(t, "Error calling disconnected listener");
+			}
+    	}
+    }
+    
+    public void notifyAuthenticated(Channel channel, Principal principal) {
+    	for (Listener listener : listeners) {
+    		try {
+    			listener.authenticated(channel, principal);
+    		}
+    		catch (Throwable t) {
+    			log.error(t, "Error calling authenticated listener");
+    		}
+    	}
+    }
+    
+    private void notifySubscribed(Channel channel, String subscriptionId) {
+    	for (Listener listener : listeners) {
+    		try {
+    			listener.subscribed(channel, subscriptionId);
+    		}
+    		catch (Throwable t) {
+    			log.error(t, "Error calling subscribed listener");
+    		}
+    	}
+    }
+    
+    private void notifyUnsubscribed(Channel channel, String subscriptionId) {
+    	for (Listener listener : listeners) {
+    		try {
+    			listener.unsubscribed(channel, subscriptionId);
+    		}
+    		catch (Throwable t) {
+    			log.error(t, "Error calling unsubscribed listener");
+    		}
+    	}
+    }
+
+    public List<Channel> getConnectedChannels() {
+        List<Channel> channels = new ArrayList<Channel>();
+        for (TimeChannel<? extends Channel> timeChannel : this.channels.values()) {
+        	if (timeChannel.getChannel().isConnected())
+        		channels.add(timeChannel.getChannel());
+        }
+        return channels;
+    }
+
+    public Set<Principal> getConnectedUsers() {
+        Set<Principal> userPrincipals =  new HashSet<Principal>();
+        for (TimeChannel<? extends Channel> timeChannel : this.channels.values()) {
+            if (timeChannel.getChannel().isConnected() && timeChannel.getChannel().getUserPrincipal() != null)
+                userPrincipals.add(timeChannel.getChannel().getUserPrincipal());
+        }
+        return userPrincipals;
+    }
+
+    public List<Channel> getConnectedChannelsByDestination(String destination) {
+        List<Channel> channels = new ArrayList<Channel>();
+        for (TimeChannel<? extends Channel> timeChannel : this.channels.values()) {
+        	if (!timeChannel.getChannel().isConnected())
+        		continue;
+            for (Subscription subscription : timeChannel.getChannel().getSubscriptions()) {
+                if (destination.equals(subscription.getDestination())) {
+                    channels.add(timeChannel.getChannel());
+                    break;
+                }
+            }
+        }
+        return channels;
+    }
+
+    public Set<Principal> getConnectedUsersByDestination(String destination) {
+        Set<Principal> userPrincipals = new HashSet<Principal>();
+        for (TimeChannel<? extends Channel> timeChannel : this.channels.values()) {
+        	if (!timeChannel.getChannel().isConnected())
+        		continue;
+            for (Subscription subscription : timeChannel.getChannel().getSubscriptions()) {
+                if (destination.equals(subscription.getDestination())) {
+                    userPrincipals.add(timeChannel.getChannel().getUserPrincipal());
+                    break;
+                }
+            }
+        }
+        return userPrincipals;
+    }
+
+    public List<Channel> findConnectedChannelsByUser(String name) {
+        List<Channel> channels = new ArrayList<Channel>();
+        for (TimeChannel<? extends Channel> timeChannel : this.channels.values()) {
+        	if (!timeChannel.getChannel().isConnected())
+        		continue;
+            if (timeChannel.getChannel().getUserPrincipal() != null && timeChannel.getChannel().getUserPrincipal().getName().equals(name))
+                channels.add(timeChannel.getChannel());
+        }
+        return channels;
+    }
+
+    public Channel findChannelByClientId(String clientId) {
+        if (clientId == null)
+            return null;
+
+        TimeChannel<?> timeChannel = channels.get(clientId);
+        if (timeChannel != null)
+            return timeChannel.getChannel();
+        return null;
+    }
+    
+    public Channel findCurrentChannel(String destination) {
+    	DistributedData gdd = getGraniteConfig().getDistributedDataFactory().getInstance();
+    	if (gdd != null) {
+    		String clientId = gdd.getDestinationClientId(destination);
+    		return findChannelByClientId(clientId);
+    	}
+    	return null;
+    }
 
 	public Message publishMessage(AsyncMessage message) {
     	return publishMessage(serverChannel, message);
     }
-
+	
     public Message publishMessage(Channel fromChannel, AsyncMessage message) {
-        initThread(null, fromChannel != null ? fromChannel.getClientType() : serverChannel.getClientType());
-
-        return handlePublishMessage(null, message, fromChannel != null ? fromChannel : serverChannel);
+    	boolean shouldReleaseContext = GraniteContext.getCurrentInstance() == null;
+        try {
+            initThread(null, fromChannel != null ? fromChannel.getClientType() : serverChannel.getClientType());
+            
+            return handlePublishMessage(null, message, fromChannel != null ? fromChannel : serverChannel);
+        }
+        finally {
+        	if (shouldReleaseContext)
+        		releaseThread();
+        }
     }
 
+    public Message sendRequest(Channel fromChannel, AsyncMessage message) {
+    	boolean shouldReleaseContext = GraniteContext.getCurrentInstance() == null;
+        try {
+            initThread(null, fromChannel != null ? fromChannel.getClientType() : serverChannel.getClientType());
+            
+            if (message.getMessageId() == null)
+                message.setMessageId(UUIDUtil.randomUUID());
+            message.setTimestamp(System.currentTimeMillis());
+            
+            long timeout = 5000L;
+            if (message.getTimeToLive() > 0)
+                timeout = message.getTimeToLive();
+            
+            AsyncReply asyncReply = new AsyncReply(message.getTimestamp()+timeout);
+            asyncReplies.put(message.getMessageId(), asyncReply);
+            
+            handlePublishMessage(null, message, fromChannel != null ? fromChannel : serverChannel);
+            
+            if (!asyncReply.await(timeout, TimeUnit.MILLISECONDS)) {
+                ErrorMessage errorMessage = new ErrorMessage(message, true);
+                errorMessage.setFaultCode("Server.Messaging.ReplyTimeout");
+                errorMessage.setFaultString("Reply timeout for message " + message.getMessageId());
+                return errorMessage;
+            }
+            
+            return asyncReply.getReply();
+        }
+        catch (InterruptedException e) {
+            ErrorMessage errorMessage = new ErrorMessage(message, true);
+            errorMessage.setFaultCode("Server.Messaging.ReplyInterrupted");
+            errorMessage.setFaultString("Reply interrupted for message " + message.getMessageId());
+            return errorMessage;
+        }
+        finally {
+        	if (shouldReleaseContext)
+        		releaseThread();
+        }
+    }
+
+    private final ConcurrentMap<String, AsyncReply> asyncReplies = new ConcurrentHashMap<String, AsyncReply>();
+
+    private static class AsyncReply {
+
+        private final CountDownLatch waitForReply;
+        private final long destroyTimestamp;
+        private Message reply = null;
+
+        public AsyncReply(long destroyTimestamp) {
+            this.waitForReply = new CountDownLatch(1);
+            this.destroyTimestamp = destroyTimestamp;
+        }
+        
+        public boolean await(long timeout, TimeUnit unit) throws InterruptedException {
+        	return waitForReply.await(timeout, unit);
+        }
+
+        public void reply(Message reply) {
+            this.reply = reply;
+            waitForReply.countDown();
+        }
+
+        public Message getReply() {
+            return reply;
+        }
+
+        public long getDestroyTimestamp() {
+            return destroyTimestamp;
+        }
+    }
+
+    private class AsyncRepliesCleanup extends TimerTask {
+    	
+        @Override
+        public void run() {
+            long time = System.currentTimeMillis() - 30000L;
+            for (Iterator<Map.Entry<String, AsyncReply>> ie = asyncReplies.entrySet().iterator(); ie.hasNext(); ) {
+                Map.Entry<String, AsyncReply> e = ie.next();
+                if (time > e.getValue().getDestroyTimestamp())
+                    ie.remove();
+            }
+        }
+    }
+
+    
+    private Message authorize(GraniteConfig config, final Message message, final AbstractSecurityContext securityContext) {
+        try {
+            if (securityContext.isSecured() && config.hasSecurityService()) {
+                if (!config.getSecurityService().acceptsContext()) {
+                    log.debug("Could not process security operation in non supported current context: %s", message);
+                    return new ErrorMessage(message, SecurityServiceException.newNotLoggedInException("Invalid context"), true);
+                }
+                
+                return (Message)config.getSecurityService().authorize(securityContext);
+            }
+
+            return (Message)securityContext.invoke();
+        }
+        catch (Exception e) {
+            return new ErrorMessage(message, e, true);
+        }
+    }
+
+    
     private Message handlePingMessage(ChannelFactory<?> channelFactory, CommandMessage message) {
         
     	Channel channel = createChannel(channelFactory, (String)message.getClientId());
@@ -632,23 +911,61 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 
         return reply;
     }
+    
+    private static class LoginSecurityContext extends AbstractSecurityContext {
+    	
+    	private static final List<String> EMPTY_CHANNELS = Collections.emptyList();
+    	private static final Destination EMPTY_DESTINATION = new Destination("__login__", EMPTY_CHANNELS, new XMap(), null, null, null); 
+    	
+    	public LoginSecurityContext(CommandMessage message) {
+    		super(message, EMPTY_DESTINATION);
+    	}
+    	
+    	@Override
+		public Object invoke() throws Exception {
+			return null;
+		}
+    }
 
-    private Message handleSecurityMessage(CommandMessage message) {
-        GraniteConfig config = GraniteContext.getCurrentInstance().getGraniteConfig();
-
+    private Message handleSecurityMessage(final ChannelFactory<?> channelFactory, final CommandMessage message) {
+    	GraniteContext context = GraniteContext.getCurrentInstance();
+        GraniteConfig config = context.getGraniteConfig();
+        
         Message response = null;
-
+        
         if (!config.hasSecurityService())
             log.warn("Ignored security operation (no security settings in granite-config.xml): %s", message);
-        else if (!config.getSecurityService().acceptsContext())
-            log.info("Ignored security operation (security service does not handle this kind of granite context)", message);
+        else if (!config.getSecurityService().acceptsContext()) {
+            log.debug("Could not process security operation in non supported current context: %s", message);
+        	response = new ErrorMessage(message, SecurityServiceException.newNotLoggedInException("Invalid context"), true);
+        }
         else {
             SecurityService securityService = config.getSecurityService();
             try {
-                if (message.isLoginOperation())
-                    securityService.login(message.getBody(), (String)message.getHeader(Message.CREDENTIALS_CHARSET_HEADER));
-                else
+                Channel channel = getChannel(channelFactory, (String)message.getClientId());
+                
+                if (message.isLoginOperation()) {
+                    // Try to retrieve an existing authentication if the current session has already been authenticated by remoting
+                    response = authorize(config, message, new LoginSecurityContext(message));
+                    
+                    Principal principal = context.getPrincipal();
+                    if (principal == null)
+                    	principal = securityService.login(message.getBody(), (String)message.getHeader(Message.CREDENTIALS_CHARSET_HEADER));
+                    
+                    if (principal == null)
+                    	response = new ErrorMessage(message, SecurityServiceException.newNotLoggedInException("Invalid context"), true);
+                    else {
+                    	response = null;
+                    	if (channel != null)
+                    		channel.setUserPrincipal(principal);
+                    }
+                }
+                else {
                     securityService.logout();
+
+                    if (channel != null)
+                        channel.setUserPrincipal(null);
+                }
             }
             catch (Exception e) {
                 if (e instanceof SecurityServiceException)
@@ -670,24 +987,24 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
     }
 
     private Message handleConnectMessage(final ChannelFactory<?> channelFactory, CommandMessage message) {
-        Channel client = getChannel(channelFactory, (String)message.getClientId());
+        Channel channel = getChannel(channelFactory, (String)message.getClientId());
 
-        if (client == null)
+        if (channel == null)
             return handleUnknownClientMessage(message);
 
         return null;
     }
 
     private Message handleDisconnectMessage(final ChannelFactory<?> channelFactory, CommandMessage message) {
-        Channel client = getChannel(channelFactory, (String)message.getClientId());
-        if (client == null)
+        Channel channel = getChannel(channelFactory, (String)message.getClientId());
+        if (channel == null)
             return handleUnknownClientMessage(message);
 
-        removeChannel(client.getId(), false);
+        removeChannel(channel.getId(), false);
 
         AcknowledgeMessage reply = new AcknowledgeMessage(message);
         reply.setDestination(message.getDestination());
-        reply.setClientId(client.getId());
+        reply.setClientId(channel.getId());
         return reply;
     }
 
@@ -700,7 +1017,7 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
         final GraniteContext context = GraniteContext.getCurrentInstance();
 
         // Get and check destination.
-        final Destination destination = context.getServicesConfig().findDestinationById(
+        final Destination destination = ((ServicesConfig)context.getServicesConfig()).findDestinationById(
             message.getMessageRefType(),
             message.getDestination()
         );
@@ -716,7 +1033,10 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 		        Channel channel = getChannel(channelFactory, (String)message.getClientId());
 		        if (channel == null)
 		            return handleUnknownClientMessage(message);
-
+		        
+		        if (context.getPrincipal() != null)
+		        	channel.setUserPrincipal(context.getPrincipal());
+		        
 		        String subscriptionId = (String)message.getHeader(AsyncMessage.DESTINATION_CLIENT_ID_HEADER);
 		        if (subscriptionId == null) {
 		            subscriptionId = UUIDUtil.randomUUID();
@@ -725,8 +1045,10 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 		        
 		        DistributedData gdd = graniteConfig.getDistributedDataFactory().getInstance();
 		        if (gdd != null) {
-		            if (!gdd.hasChannelId(channel.getId()))
+		            if (!gdd.hasChannelId(channel.getId())) {
 		                gdd.addChannelId(channel.getId(), channel.getFactory().getClass().getName(), context.getClientType());
+                        log.debug("Stored channel %s in distributed data", channel.getId());
+                    }
 		            
 		        	if (Boolean.TRUE.toString().equals(destination.getProperties().get("session-selector"))) {
 		        		String selector = gdd.getDestinationSelector(destination.getId());
@@ -754,7 +1076,10 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 		        		log.error(e, "Could not add subscription in distributed data: %s - %s", channel.getId(), subscriptionId);
 		        	}
 		        }
-
+	        
+		        if (!(reply instanceof ErrorMessage))
+		        	notifySubscribed(channel, subscriptionId);
+		        
 		        reply.setDestination(message.getDestination());
 		        reply.setClientId(channel.getId());
 		        reply.getHeaders().putAll(message.getHeaders());
@@ -779,16 +1104,7 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
         }
         
         // Check security 2 (security service).
-        GraniteConfig config = context.getGraniteConfig();
-        try {
-            if (config.hasSecurityService() && config.getSecurityService().acceptsContext())
-            	return (Message)config.getSecurityService().authorize(invocationContext);
-        	
-            return (Message)invocationContext.invoke();
-        }
-        catch (Exception e) {
-            return new ErrorMessage(message, e, true);
-        }
+        return authorize((GraniteConfig)context.getGraniteConfig(), message, invocationContext);
     }
 
     private Message handleUnsubscribeMessage(final ChannelFactory<?> channelFactory, CommandMessage message) {
@@ -805,11 +1121,12 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
         postManage(channel);
         
         if (!(reply instanceof ErrorMessage)) {
+        	String subscriptionId = (String)message.getHeader(AsyncMessage.DESTINATION_CLIENT_ID_HEADER);
+        	
         	// Remove subscription message in distributed data (clustering).
         	try {
 		        DistributedData gdd = graniteConfig.getDistributedDataFactory().getInstance();
 		        if (gdd != null) {
-		        	String subscriptionId = (String)message.getHeader(AsyncMessage.DESTINATION_CLIENT_ID_HEADER);
 		        	log.debug("Removing subscription message from channel info: %s - %s", channel.getId(), subscriptionId);
 	    			gdd.removeSubcription(channel.getId(), subscriptionId);
 		        }
@@ -820,8 +1137,10 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
         			channel.getId(), message.getHeader(AsyncMessage.DESTINATION_CLIENT_ID_HEADER)
         		);
         	}
+        	
+        	notifyUnsubscribed(channel, subscriptionId);
         }
-
+        
         reply.setDestination(message.getDestination());
         reply.setClientId(channel.getId());
         reply.getHeaders().putAll(message.getHeaders());
@@ -841,21 +1160,26 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
         GraniteContext context = GraniteContext.getCurrentInstance();
 
         // Get and check destination.
-        Destination destination = context.getServicesConfig().findDestinationById(
+        Destination destination = ((ServicesConfig)context.getServicesConfig()).findDestinationById(
             message.getClass().getName(),
             message.getDestination()
         );
 
         if (destination == null)
             return getInvalidDestinationError(message);
-                
+
         if (message.getMessageId() == null)
-        	message.setMessageId(UUIDUtil.randomUUID());
+            message.setMessageId(UUIDUtil.randomUUID());
         message.setTimestamp(System.currentTimeMillis());
         if (channel != null)
-        	message.setClientId(channel.getId());
-
+            message.setClientId(channel.getId());
+        
         GravityInvocationContext invocationContext = new GravityInvocationContext(message, destination) {
+            @Override
+            public boolean isSecured() {
+            	return channel != serverChannel;
+            }
+        	
 			@Override
 			public Object invoke() throws Exception {
 		        // Publish...
@@ -864,6 +1188,25 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 		        	fromChannel = getChannel(channelFactory, (String)message.getClientId());
 		        if (fromChannel == null)
 		            return handleUnknownClientMessage(message);
+
+                if (message.getCorrelationId() != null && message.getCorrelationId().length() > 0) {
+                    AsyncReply asyncReply = asyncReplies.remove(message.getCorrelationId());
+                    if (asyncReply != null) {
+                        asyncReply.reply(message);
+                        
+                        AcknowledgeMessage acknowledgeMessage = new AcknowledgeMessage(message, true);
+                        acknowledgeMessage.setDestination(message.getDestination());
+
+                        return acknowledgeMessage;
+                    }
+
+                    ErrorMessage errorMessage = new ErrorMessage(message, true);
+                    errorMessage.setFaultCode("Server.Messaging.InvalidReply");
+                    errorMessage.setFaultString("Unknown correlationId " + message.getCorrelationId());
+                    errorMessage.setDestination(message.getDestination());
+
+                    return errorMessage;
+                }
 
 		        ServiceAdapter adapter = adapterFactory.getServiceAdapter(message);
 		        
@@ -885,18 +1228,9 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
                 return new ErrorMessage(message, e, true);
             }
         }
-	
+        
         // Check security 2 (security service).
-        GraniteConfig config = context.getGraniteConfig();
-        try {
-        	if (config.hasSecurityService() && config.getSecurityService().acceptsContext())
-                return (Message)config.getSecurityService().authorize(invocationContext);
-
-        	return (Message)invocationContext.invoke();
-        } 
-        catch (Exception e) {
-            return new ErrorMessage(message, e, true);
-        }
+    	return authorize((GraniteConfig)context.getGraniteConfig(), message, invocationContext);
     }
 
     private Message handleUnknownClientMessage(Message message) {
@@ -928,16 +1262,16 @@ public class DefaultGravity implements Gravity, DefaultGravityMBean {
 
 		private static final long serialVersionUID = 1L;
 		
-		public ServerChannel(Gravity gravity, String channelId, ChannelFactory<ServerChannel> factory, String clientType) {
+		public ServerChannel(GravityInternal gravity, String channelId, ChannelFactory<ServerChannel> factory, String clientType) {
     		super(gravity, channelId, factory, clientType);
     	}
 
 		@Override
-		public Gravity getGravity() {
+		public GravityInternal getGravity() {
 			return gravity;
 		}
 		
-		public void close() {
+		public void close(boolean timeout) {
 		}		
 
 		@Override

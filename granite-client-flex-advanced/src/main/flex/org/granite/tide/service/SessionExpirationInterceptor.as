@@ -1,6 +1,6 @@
 /*
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -56,7 +56,7 @@ package org.granite.tide.service {
 		public static const SESSION_EXP_TAG:String = "org.granite.sessionExp";
 		
 		public function accepts(emsg:ErrorMessage):Boolean {
-			return emsg.faultCode == "Server.Security.NotLoggedIn";
+			return emsg.faultCode == "Server.Security.NotLoggedIn" || emsg.faultCode == "Client.Authentication";
 		}
 		
 		public function handle(serverSession:ServerSession, context:BaseContext, emsg:ErrorMessage):void {
@@ -89,6 +89,9 @@ package org.granite.tide.service {
 		}
 		
 		private function rescheduleSessionExpirationTask(serverTime:Number, sessionExpirationDelay:Number):void {
+			if (sessionExpirationDelay <= 0)	// Case of unlimited session on the server
+				return;
+			
 			var clientOffset:Number = serverTime - new Date().time;
 			_expirationTimer = new Timer(clientOffset + sessionExpirationDelay*1000 + 1500);
 			_expirationTimer.addEventListener(TimerEvent.TIMER, sessionExpirationHandler, false, 0, true);

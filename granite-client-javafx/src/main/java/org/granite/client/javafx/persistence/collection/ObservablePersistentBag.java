@@ -1,42 +1,30 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
- *                               ***
+ *   Granite Data Services is free software; you can redistribute it and/or
+ *   modify it under the terms of the GNU Lesser General Public
+ *   License as published by the Free Software Foundation; either
+ *   version 2.1 of the License, or (at your option) any later version.
  *
- *   Community License: GPL 3.0
+ *   Granite Data Services is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser
+ *   General Public License for more details.
  *
- *   This file is free software: you can redistribute it and/or modify
- *   it under the terms of the GNU General Public License as published
- *   by the Free Software Foundation, either version 3 of the License,
- *   or (at your option) any later version.
- *
- *   This file is distributed in the hope that it will be useful, but
- *   WITHOUT ANY WARRANTY; without even the implied warranty of
- *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- *   GNU General Public License for more details.
- *
- *   You should have received a copy of the GNU General Public License
- *   along with this program. If not, see <http://www.gnu.org/licenses/>.
- *
- *                               ***
- *
- *   Available Commercial License: GraniteDS SLA 1.0
- *
- *   This is the appropriate option if you are creating proprietary
- *   applications and you are not prepared to distribute and share the
- *   source code of your application under the GPL v3 license.
- *
- *   Please visit http://www.granitedataservices.com/license for more
- *   details.
+ *   You should have received a copy of the GNU Lesser General Public
+ *   License along with this library; if not, write to the Free Software
+ *   Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301,
+ *   USA, or see <http://www.gnu.org/licenses/>.
  */
 package org.granite.client.javafx.persistence.collection;
 
 import java.io.IOException;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;
+import java.util.List;
 
 import org.granite.client.persistence.Loader;
 import org.granite.client.persistence.collection.PersistentBag;
@@ -48,7 +36,7 @@ import com.sun.javafx.collections.ObservableListWrapper;
 /**
  * @author Franck WOLFF
  */
-public class ObservablePersistentBag<E> extends ObservableListWrapper<E> implements UnsafePersistentCollection<PersistentBag<E>> {
+public class ObservablePersistentBag<E> extends ObservableListWrapper<E> implements UnsafePersistentCollection<List<E>> {
 	
     private static final long serialVersionUID = 1L;
 	
@@ -81,8 +69,12 @@ public class ObservablePersistentBag<E> extends ObservableListWrapper<E> impleme
 	}
 
 	@Override
-	public void initialize() {
-		persistentBag.initialize();
+	public void initialize(List<E> list, final Initializer<List<E>> initializer) {
+		persistentBag.initialize(list, initializer != null ? initializer : new Initializer<List<E>>() {
+			public void initialize(List<E> list) {
+				addAll(list);
+			}
+		});
 	}
 
 	@Override
@@ -91,17 +83,17 @@ public class ObservablePersistentBag<E> extends ObservableListWrapper<E> impleme
 	}
 
 	@Override
-	public PersistentCollection clone(boolean uninitialize) {
+	public PersistentCollection<List<E>> clone(boolean uninitialize) {
 		return persistentBag.clone(uninitialize);
 	}
 
 	@Override
-	public Loader<PersistentCollection> getLoader() {
+	public Loader<List<E>> getLoader() {
 		return persistentBag.getLoader();
 	}
 
 	@Override
-	public void setLoader(Loader<PersistentCollection> loader) {
+	public void setLoader(Loader<List<E>> loader) {
 		persistentBag.setLoader(loader);
 	}
 
@@ -121,32 +113,48 @@ public class ObservablePersistentBag<E> extends ObservableListWrapper<E> impleme
 	}
 
     @Override
-    public void addListener(ChangeListener listener) {
+    public void addListener(ChangeListener<List<E>> listener) {
         persistentBag.addListener(listener);
     }
 
     @Override
-    public void removeListener(ChangeListener listener) {
+    public void removeListener(ChangeListener<List<E>> listener) {
         persistentBag.removeListener(listener);
     }
 
 	@Override
-	public void addListener(InitializationListener listener) {
+	public void addListener(InitializationListener<List<E>> listener) {
 		persistentBag.addListener(listener);
 	}
 
     @Override
-    public void removeListener(InitializationListener listener) {
+    public void removeListener(InitializationListener<List<E>> listener) {
         persistentBag.removeListener(listener);
     }
 
 	@Override
-	public void withInitialized(InitializationCallback callback) {
+	public void withInitialized(InitializationCallback<List<E>> callback) {
 		persistentBag.withInitialized(callback);
 	}
 	
 	@Override
 	public PersistentBag<E> internalPersistentCollection() {
 		return persistentBag;
+	}
+	
+	@Override
+	public String toString() {
+		return persistentBag.toString();
+	}
+	
+	@Override
+	public int hashCode() {
+		return System.identityHashCode(persistentBag);
+	}
+	
+	@Override
+	public boolean equals(Object object) {
+		return object instanceof UnsafePersistentCollection 
+				&& ((UnsafePersistentCollection<?>)object).internalPersistentCollection() == persistentBag;
 	}
 }

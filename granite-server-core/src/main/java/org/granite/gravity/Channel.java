@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,6 +21,7 @@
  */
 package org.granite.gravity;
 
+import java.security.Principal;
 import java.util.Collection;
 
 
@@ -35,7 +36,13 @@ public interface Channel {
     
     public String getClientType();
     
-    public Gravity getGravity();
+    public boolean isAuthenticated();
+    public boolean isConnected();
+
+    public Principal getUserPrincipal();
+    public void setUserPrincipal(Principal principal);
+    
+    public GravityInternal getGravity();
     
     public ChannelFactory<?> getFactory();
 
@@ -52,6 +59,6 @@ public interface Channel {
 	public boolean runReceive();
 	public boolean runReceived(AsyncHttpContext asyncHttpContext);
     
-	public void close();
+	public void close(boolean timeout);
     public void destroy(boolean timeout);
 }

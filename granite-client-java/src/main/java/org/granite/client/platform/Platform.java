@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -26,18 +26,13 @@ import java.util.Iterator;
 import java.util.Map;
 
 import org.granite.client.configuration.Configuration;
-import org.granite.client.configuration.SimpleConfiguration;
-import org.granite.client.messaging.ExtCosRemoteAliasScanner;
-import org.granite.client.messaging.RemoteAliasScanner;
-import org.granite.client.messaging.StandardRemoteAliasScanner;
+import org.granite.client.configuration.ClassScanner;
 import org.granite.client.messaging.channel.ChannelType;
 import org.granite.client.messaging.transport.Transport;
-import org.granite.client.messaging.transport.apache.ApacheAsyncTransport;
-import org.granite.client.messaging.transport.jetty.JettyWebSocketTransport;
 import org.granite.client.persistence.Persistence;
 import org.granite.logging.Logger;
 import org.granite.messaging.reflect.Reflection;
-import org.granite.scan.ServiceLoader;
+import org.granite.util.ServiceLoader;
 import org.granite.util.TypeUtil;
 
 /**
@@ -162,15 +157,30 @@ public class Platform {
 		this.context = context;
 	}
 
-	public RemoteAliasScanner newRemoteAliasScanner() {
+	public ClassScanner newClassScanner() {
+		String scannerClassName = System.getProperty("scanner.className");
+		if (scannerClassName != null) {
+			try {
+				return TypeUtil.newInstance(scannerClassName, ClassScanner.class);
+			}
+			catch (Throwable t) {
+				throw new RuntimeException("Specified scanner class " + scannerClassName + " not available", t);
+			}
+		}
+		
 		try {
-			return new ExtCosRemoteAliasScanner();
+			return TypeUtil.newInstance("org.granite.client.scan.ExtCosClassScanner", ClassScanner.class);
 		}
 		catch (Throwable t) {
 			log.debug(t, "Extcos scanner not available, using classpath scanner");
 		}
 		
-		return new StandardRemoteAliasScanner();
+		try {
+			return TypeUtil.newInstance("org.granite.client.scan.StandardClassScanner", ClassScanner.class);
+		}
+		catch (Throwable t) {
+			throw new RuntimeException("Could not create class scanner", t);
+		}
 	}
 	
 	public Reflection getReflection() {
@@ -178,34 +188,59 @@ public class Platform {
 	}
 
 	public Configuration newConfiguration() {
-		return new SimpleConfiguration();
+		try {
+			return TypeUtil.newInstance("org.granite.client.configuration.SimpleConfiguration", Configuration.class);
+		}
+		catch (Throwable t) {
+			throw new RuntimeException("Could not create simple configuration", t);
+		}
 	}
 
-    protected Transport defaultTransport;
-
-    protected void initDefaultTransport() {
-        defaultTransport = new ApacheAsyncTransport();
+    public String defaultChannelType() {
+        return ChannelType.LONG_POLLING;
     }
-	
-	public Transport newRemotingTransport() {
-        initDefaultTransport();
-		return defaultTransport;
-	}
-	
-	public Transport newMessagingTransport() {
-		return null;
-	}
+
+    public Transport newRemotingTransport() {
+    	try {
+    		return TypeUtil.newInstance("org.granite.client.messaging.transport.apache.ApacheAsyncTransport", Transport.class);
+    	}
+    	catch (Exception e) {
+    		throw new RuntimeException("Could not create Apache transport");
+    	}
+    }
+    
+    public Transport newMessagingTransport() {
+        return null;
+    }
 
     public Map<String, Transport> getMessagingTransports() {
         Map<String, Transport> transportMap = new HashMap<String, Transport>();
-        initDefaultTransport();
-        transportMap.put(ChannelType.LONG_POLLING, defaultTransport);
         try {
-            TypeUtil.forName("org.eclipse.jetty.websocket.WebSocketClient");
-            transportMap.put(ChannelType.WEBSOCKET, new JettyWebSocketTransport());
+            TypeUtil.forName("org.eclipse.jetty.websocket.jsr356.JettyClientContainerProvider");
+            transportMap.put(ChannelType.WEBSOCKET, TypeUtil.newInstance("org.granite.client.messaging.transport.jetty9.JettyStdWebSocketTransport", Transport.class));
         }
-        catch (ClassNotFoundException e) {
-            // Jetty websocket client not found
+        catch (Throwable e1) {
+            try {
+                TypeUtil.forName("org.eclipse.jetty.websocket.client.WebSocketClient");
+                transportMap.put(ChannelType.WEBSOCKET, TypeUtil.newInstance("org.granite.client.messaging.transport.jetty9.JettyStdWebSocketTransport", Transport.class));
+            }
+            catch (Throwable e2) {
+                // Jetty 9 websocket client not found
+                try {
+                    TypeUtil.forName("org.eclipse.jetty.websocket.WebSocketClientFactory");
+                    transportMap.put(ChannelType.WEBSOCKET, TypeUtil.newInstance("org.granite.client.messaging.transport.jetty.JettyWebSocketTransport", Transport.class));
+                }
+                catch (Throwable e3) {
+                    // Jetty 8 websocket client not found
+                    try {
+                        TypeUtil.forName("org.glassfish.tyrus.client.ClientManager");
+                        transportMap.put(ChannelType.WEBSOCKET, TypeUtil.newInstance("org.granite.client.messaging.transport.tyrus.TyrusWebSocketTransport", Transport.class));
+                    }
+                    catch (Throwable e4) {
+                        // Tyrus websocket client not found
+                    }
+                }
+            }
         }
         return transportMap;
     }

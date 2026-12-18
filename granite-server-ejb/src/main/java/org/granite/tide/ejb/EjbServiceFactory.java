@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -25,8 +25,11 @@ import java.util.Map;
 
 import javax.naming.InitialContext;
 
+import org.granite.config.GraniteConfig;
 import org.granite.config.flex.Destination;
+import org.granite.config.flex.ServicesConfig;
 import org.granite.context.GraniteContext;
+import org.granite.logging.Logger;
 import org.granite.messaging.service.ExtendedServiceExceptionHandler;
 import org.granite.messaging.service.ServiceException;
 import org.granite.messaging.service.ServiceFactory;
@@ -34,6 +37,7 @@ import org.granite.messaging.service.ServiceInvoker;
 import org.granite.scan.ScannedItemHandler;
 import org.granite.tide.TideServiceInvoker;
 import org.granite.tide.data.PersistenceExceptionConverter;
+import org.granite.util.TypeUtil;
 import org.granite.util.XMap;
 
 import flex.messaging.messages.RemotingMessage;
@@ -43,6 +47,8 @@ import flex.messaging.messages.RemotingMessage;
  * @author William DRAI
  */
 public class EjbServiceFactory extends ServiceFactory {
+    
+	private static final Logger log = Logger.getLogger(EjbServiceFactory.class);
     
     public static final String ENTITY_MANAGER_FACTORY_JNDI_NAME = "entity-manager-factory-jndi-name";
     public static final String ENTITY_MANAGER_JNDI_NAME = "entity-manager-jndi-name";
@@ -74,9 +80,15 @@ public class EjbServiceFactory extends ServiceFactory {
         else
             super.configure(properties);
         
-        GraniteContext graniteContext = GraniteContext.getCurrentInstance();
-        graniteContext.getGraniteConfig().registerExceptionConverter(PersistenceExceptionConverter.class);
-        graniteContext.getGraniteConfig().registerExceptionConverter(EJBAccessExceptionConverter.class);
+        GraniteConfig config = GraniteContext.getCurrentInstance().getGraniteConfig();
+        config.registerExceptionConverter(EJBAccessExceptionConverter.class);
+        try {
+        	TypeUtil.forName("javax.persistence.EntityManagerFactory");
+        	config.registerExceptionConverter(PersistenceExceptionConverter.class);
+        }
+        catch (Throwable t) {
+	    	log.info("JPA exception converter not registered (JPA not found on classpath)");
+        }
         
         this.lookup = properties.get("lookup");
     }
@@ -89,7 +101,7 @@ public class EjbServiceFactory extends ServiceFactory {
 
         GraniteContext context = GraniteContext.getCurrentInstance();
         Map<String, Object> cache = context.getSessionMap();
-        Destination destination = context.getServicesConfig().findDestinationById(messageType, destinationId);
+        Destination destination = ((ServicesConfig)context.getServicesConfig()).findDestinationById(messageType, destinationId);
         String key = TideServiceInvoker.class.getName() + '.' + destinationId;
 
         return getServiceInvoker(cache, destination, key);

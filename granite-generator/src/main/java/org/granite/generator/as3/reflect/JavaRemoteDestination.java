@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -190,6 +190,9 @@ public class JavaRemoteDestination extends JavaAbstractType {
 				}
 				for (ClientType paramType : javaMethod.getClientParameterTypes())
 					addToImports(provider.getJavaImports(paramType, false));
+				
+				for (ClientType annotationType : javaMethod.getClientAnnotationTypes())
+					addToImports(provider.getJavaImports(annotationType, false));
 				
 				Class<?> clazz = javaMethod.getReturnType();
 				if (clazz.isMemberClass() && !clazz.isEnum()) {

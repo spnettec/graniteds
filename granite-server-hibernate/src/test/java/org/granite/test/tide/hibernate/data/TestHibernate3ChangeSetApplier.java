@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -95,7 +95,7 @@ public class TestHibernate3ChangeSetApplier extends AbstractTestChangeSetApplier
 		
 		configuration.setListener("post-insert", new HibernateDataPublishListener());
 		configuration.setListener("post-update", new HibernateDataPublishListener());
-		configuration.setListener("post-insert", new HibernateDataPublishListener());
+		configuration.setListener("post-delete", new HibernateDataPublishListener());
 		
 		sessionFactory = configuration.buildSessionFactory();
 	}

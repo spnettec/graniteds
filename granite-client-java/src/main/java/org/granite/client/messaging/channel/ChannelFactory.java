@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -22,6 +22,7 @@
 package org.granite.client.messaging.channel;
 
 import java.net.URI;
+import java.util.Map;
 import java.util.Set;
 
 import org.granite.client.messaging.ServerApp;
@@ -67,6 +68,12 @@ public interface ChannelFactory {
      * @param defaultTimeToLive time to live in milliseconds
      */
 	void setDefaultTimeToLive(long defaultTimeToLive);
+	
+	/**
+	 * Default max reconnect attempts for messaging channels
+	 * @param maxReconnectAttempts
+	 */
+	void setDefaultMaxReconnectAttempts(long maxReconnectAttempts);
 
     /**
      * A generic context object used to create transports (actual type of the context depends on the {@link org.granite.client.platform.Platform})
@@ -138,6 +145,12 @@ public interface ChannelFactory {
      * @see org.granite.client.messaging.transport.Transport
      */
     Transport getMessagingTransport();
+    
+    /**
+     * The transports for messaging channels
+     * @return a map of transports keyed by channel type
+     */
+    Map<String, Transport> getMessagingTransports();
 
     /**
      * The transport for the specified messaging channel type

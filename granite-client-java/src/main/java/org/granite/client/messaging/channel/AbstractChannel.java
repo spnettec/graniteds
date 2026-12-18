@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -23,7 +23,12 @@ package org.granite.client.messaging.channel;
 
 import java.net.URI;
 
+import org.granite.client.messaging.transport.DefaultTransportMessage;
 import org.granite.client.messaging.transport.Transport;
+import org.granite.client.messaging.transport.TransportMessage;
+
+import flex.messaging.messages.CommandMessage;
+import flex.messaging.messages.Message;
 
 /**
  * @author Franck WOLFF
@@ -86,5 +91,18 @@ public abstract class AbstractChannel<T extends Transport> implements Channel {
 	@Override
 	public void setTransportData(Object data) {
 		this.transportData = data;
+	}
+	
+	public void preconnect() throws ChannelException {		
+	}
+	
+	public TransportMessage createConnectMessage(String id, boolean reconnect) {
+		CommandMessage connectMessage = new CommandMessage();
+		connectMessage.setOperation(CommandMessage.CONNECT_OPERATION);
+		connectMessage.setMessageId(id);
+		connectMessage.setTimestamp(System.currentTimeMillis());
+		connectMessage.setClientId(clientId);
+		
+		return new DefaultTransportMessage<Message[]>(id, !reconnect, false, clientId, null, new Message[] { connectMessage }, null);	
 	}
 }

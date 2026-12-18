@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -29,6 +29,8 @@ import java.util.Set;
 
 import jakarta.servlet.http.HttpSession;
 
+import org.granite.config.ConvertersConfig;
+import org.granite.config.GraniteConfig;
 import org.granite.config.flex.Destination;
 import org.granite.context.GraniteContext;
 import org.granite.logging.Logger;
@@ -122,7 +124,7 @@ public class TideServiceInvoker<T extends ServiceFactory> extends ServiceInvoker
 	    	String name = this.destination.getProperties().get(VALIDATOR_NAME);
 	    	if (name != null) {
 	    		try {
-	    			validator = (EntityValidator)tideContext.findComponent(name, EntityValidator.class);
+	    			validator = (EntityValidator)tideContext.findComponent(name, EntityValidator.class, null);
 	    		}
 	    		catch (ServiceException e) {
 	    			name = null;
@@ -156,7 +158,7 @@ public class TideServiceInvoker<T extends ServiceFactory> extends ServiceInvoker
     		if (constructorArgClassName != null) {
 	    		try {
 	    			constructorArgClass = TypeUtil.forName(constructorArgClassName);
-	    			constructorArg = tideContext.findComponent(null, constructorArgClass);
+	    			constructorArg = tideContext.findComponent(null, constructorArgClass, null);
 	    		}
 	    		catch (Exception e) {
 	    			// Constructor arg not found 
@@ -222,6 +224,7 @@ public class TideServiceInvoker<T extends ServiceFactory> extends ServiceInvoker
         if ("invokeComponent".equals(methodName)) {
             String componentName = (String)args[0];
             String componentClassName = (String)args[1];
+            String componentPath = (String)args[2];
             Class<?> componentClass = null;
             try {
 	            if (componentClassName != null)
@@ -232,11 +235,11 @@ public class TideServiceInvoker<T extends ServiceFactory> extends ServiceInvoker
             }
             log.debug("Setting invokee to %s", componentName);
             
-            Object instance = tideContext.findComponent(componentName, componentClass);
-            Set<Class<?>> componentClasses = instance != null ? tideContext.findComponentClasses(componentName, componentClass) : null;
+            Object instance = tideContext.findComponent(componentName, componentClass, componentPath);
+            Set<Class<?>> componentClasses = instance != null ? tideContext.findComponentClasses(componentName, componentClass, componentPath) : null;
             
             GraniteContext context = GraniteContext.getCurrentInstance();
-            if (instance != null && componentClasses != null && context.getGraniteConfig().isComponentTideEnabled(componentName, componentClasses, instance))
+            if (instance != null && componentClasses != null && ((GraniteConfig)context.getGraniteConfig()).isComponentTideEnabled(componentName, componentClasses, instance))
                 return tideContext.adjustInvokee(instance, componentName, componentClasses);
             
             if (instance != null)
@@ -289,9 +292,9 @@ public class TideServiceInvoker<T extends ServiceFactory> extends ServiceInvoker
         graniteContext.getRequestMap().put(TideServiceInvoker.class.getName(), this);
         
         if (componentName != null || componentClass != null) {
-	    	Converters converters = graniteContext.getGraniteConfig().getConverters();
+	    	Converters converters = ((ConvertersConfig)graniteContext.getGraniteConfig()).getConverters();
 	    	
-	    	Set<Class<?>> componentClasses = tideContext.findComponentClasses(componentName, componentClass);
+	    	Set<Class<?>> componentClasses = tideContext.findComponentClasses(componentName, componentClass, null);
 	    	for (Class<?> cClass : componentClasses) {
 	    		try {
 	    			Method m = cClass.getMethod(context.getMethod().getName(), context.getMethod().getParameterTypes());

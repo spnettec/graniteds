@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -21,15 +21,15 @@
  */
 package org.granite.gravity.jetty;
 
+import flex.messaging.messages.AsyncMessage;
+
 import org.granite.gravity.AbstractChannel;
 import org.granite.gravity.AsyncHttpContext;
-import org.granite.gravity.Gravity;
 import org.granite.gravity.GravityConfig;
+import org.granite.gravity.GravityInternal;
 import org.granite.gravity.MessageReceivingException;
 import org.granite.logging.Logger;
 import org.mortbay.util.ajax.Continuation;
-
-import flex.messaging.messages.AsyncMessage;
 
 /**
  * @author William DRAI
@@ -40,7 +40,7 @@ public class ContinuationChannel extends AbstractChannel {
 
     private Continuation continuation = null;
 
-    public ContinuationChannel(Gravity gravity, String id, ContinuationChannelFactory factory, String clientType) {
+    public ContinuationChannel(GravityInternal gravity, String id, ContinuationChannelFactory factory, String clientType) {
     	super(gravity, id, factory, clientType);
     }
 
@@ -57,7 +57,7 @@ public class ContinuationChannel extends AbstractChannel {
         }
     }
     
-    public void close() {
+    public void close(boolean timeout) {
     	try {
             if (this.continuation != null)
                 this.continuation.reset();
@@ -121,13 +121,13 @@ public class ContinuationChannel extends AbstractChannel {
     }
 
 	@Override
-	public void destroy() {
+	public void destroy(boolean timeout) {
 		try {
-			super.destroy();
+			super.destroy(timeout);
 		}
 		finally {
 			synchronized (this) {
-				close();
+				close(timeout);
 			}
 		}
 	}

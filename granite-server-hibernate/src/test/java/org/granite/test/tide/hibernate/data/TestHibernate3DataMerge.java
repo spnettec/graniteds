@@ -1,6 +1,6 @@
 /**
  *   GRANITE DATA SERVICES
- *   Copyright (C) 2006-2013 GRANITE DATA SERVICES S.A.S.
+ *   Copyright (C) 2006-2015 GRANITE DATA SERVICES S.A.S.
  *
  *   This file is part of the Granite Data Services Platform.
  *
@@ -33,6 +33,7 @@ import javax.persistence.EntityManager;
 import javax.persistence.EntityManagerFactory;
 import javax.persistence.EntityTransaction;
 
+import org.granite.config.AMF3Config;
 import org.granite.config.GraniteConfig;
 import org.granite.config.flex.ServicesConfig;
 import org.granite.context.GraniteContext;
@@ -119,13 +120,15 @@ public class TestHibernate3DataMerge {
 		close();
 		
 		ByteArrayOutputStream baos = new ByteArrayOutputStream(6000);
-		ObjectOutput out = gc.getGraniteConfig().newAMF3Serializer(baos);
+		ObjectOutput out = ((AMF3Config)gc.getGraniteConfig()).newAMF3Serializer(baos);
 		out.writeObject(entree);
+		out.close();
 		
 		open();
 		
-		ObjectInput in = gc.getGraniteConfig().newAMF3Deserializer(new ByteArrayInputStream(baos.toByteArray()));
+		ObjectInput in = ((AMF3Config)gc.getGraniteConfig()).newAMF3Deserializer(new ByteArrayInputStream(baos.toByteArray()));
 		entree = (Entree)in.readObject();
+		in.close();
 		
 		entree = save(entree);
 		
@@ -174,13 +177,15 @@ public class TestHibernate3DataMerge {
 		close();
 		
 		ByteArrayOutputStream baos = new ByteArrayOutputStream(6000);
-		ObjectOutput out = gc.getGraniteConfig().newAMF3Serializer(baos);
+		ObjectOutput out = ((AMF3Config)gc.getGraniteConfig()).newAMF3Serializer(baos);
 		out.writeObject(entree);
+		out.close();
 		
 		open();
 		
-		ObjectInput in = gc.getGraniteConfig().newAMF3Deserializer(new ByteArrayInputStream(baos.toByteArray()));
+		ObjectInput in = ((AMF3Config)gc.getGraniteConfig()).newAMF3Deserializer(new ByteArrayInputStream(baos.toByteArray()));
 		entree = (Entree)in.readObject();
+		in.close();
 		
 		entree = save(entree);
 		
